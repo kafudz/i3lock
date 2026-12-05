@@ -241,3 +241,31 @@ cairo_surface_t *load_image(const char *path, const char *raw_format) {
 
     return img;
 }
+
+cairo_surface_t *compose_background(cairo_surface_t *img, bool tile, const char *color, const uint32_t *resolution) {
+    uint32_t pixel = 0;
+    if (resolution == NULL || resolution[0] == 0 || resolution[1] == 0 ||
+        resolution[0] > UINT16_MAX || resolution[1] > UINT16_MAX ||
+        !parse_hex_color(color, &pixel)) {
+        return NULL;
+    }
+
+    cairo_surface_t *result = cairo_image_surface_create(CAIRO_FORMAT_RGB24, (int)resolution[0], (int)resolution[1]);
+    if (cairo_surface_status(result) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(result);
+        return NULL;
+    }
+
+    cairo_t *ctx = cairo_create(result);
+    cairo_set_source_rgb(ctx, ((pixel >> 16) & 0xff) / 255.0, ((pixel >> 8) & 0xff) / 255.0, (pixel & 0xff) / 255.0);
+    cairo_paint(ctx);
+    if (img != NULL) {
+        cairo_set_source_surface(ctx, img, 0, 0);
+        if (tile) {
+            cairo_pattern_set_extend(cairo_get_source(ctx), CAIRO_EXTEND_REPEAT);
+        }
+        cairo_paint(ctx);
+    }
+    cairo_destroy(ctx);
+    return result;
+}

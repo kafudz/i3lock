@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 #include <xcb/xcb.h>
 #include <xkbcommon/xkbcommon.h>
 #include <cairo.h>
@@ -23,11 +24,7 @@
 #include "dpi.h"
 #include "password.h"
 #include "util.h"
-
-#define BUTTON_RADIUS 90
-#define BUTTON_SPACE (BUTTON_RADIUS + 5)
-#define BUTTON_CENTER (BUTTON_RADIUS + 5)
-#define BUTTON_DIAMETER (2 * BUTTON_SPACE)
+#include "indicator_draw.h"
 
 /*******************************************************************************
  * Variables defined in i3lock.c.
@@ -63,6 +60,10 @@ extern bool show_failed_attempts;
 extern bool show_keyboard_layout;
 /* Number of failed unlock attempts. */
 extern int failed_attempts;
+/* Whether the clock is displayed. */
+extern bool show_clock;
+/* Blurred background, takes precedence over img. */
+extern cairo_surface_t *blurred;
 
 extern struct xkb_keymap *xkb_keymap;
 extern struct xkb_state *xkb_state;
@@ -94,6 +95,9 @@ static xcb_pixmap_t bg_pixmap = XCB_NONE;
 static xcb_gcontext_t bg_gc = XCB_NONE;
 static uint32_t bg_resolution[2];
 
+/* Set when the whole window must be repainted, not only the overlays. */
+static bool full_repaint = true;
+
 static void string_append(char **string_ptr, const char *appended) {
     char *tmp = NULL;
     if (*string_ptr == NULL) {
@@ -104,25 +108,6 @@ static void string_append(char **string_ptr, const char *appended) {
         free(*string_ptr);
         *string_ptr = tmp;
     }
-}
-
-static void display_button_text(
-    cairo_t *ctx, const char *text, double y_offset, bool use_dark_text) {
-    cairo_text_extents_t extents;
-    double x, y;
-
-    cairo_text_extents(ctx, text, &extents);
-    x = BUTTON_CENTER - ((extents.width / 2) + extents.x_bearing);
-    y = BUTTON_CENTER - ((extents.height / 2) + extents.y_bearing) + y_offset;
-
-    cairo_move_to(ctx, x, y);
-    if (use_dark_text) {
-        cairo_set_source_rgb(ctx, 0., 0., 0.);
-    } else {
-        cairo_set_source_rgb(ctx, 1., 1., 1.);
-    }
-    cairo_show_text(ctx, text);
-    cairo_close_path(ctx);
 }
 
 static void update_layout_string(void) {
@@ -224,7 +209,20 @@ static void render_background(xcb_pixmap_t pixmap) {
     cairo_rectangle(ctx, 0, 0, last_resolution[0], last_resolution[1]);
     cairo_fill(ctx);
 
-    if (img) {
+    if (blurred) {
+        /* Scale the small blurred copy back up and dim it slightly. */
+        cairo_save(ctx);
+        cairo_scale(ctx,
+                    (double)last_resolution[0] / cairo_image_surface_get_width(blurred),
+                    (double)last_resolution[1] / cairo_image_surface_get_height(blurred));
+        cairo_set_source_surface(ctx, blurred, 0, 0);
+        cairo_pattern_set_filter(cairo_get_source(ctx), CAIRO_FILTER_BILINEAR);
+        cairo_pattern_set_extend(cairo_get_source(ctx), CAIRO_EXTEND_PAD);
+        cairo_paint(ctx);
+        cairo_restore(ctx);
+        cairo_set_source_rgba(ctx, 0.03, 0.04, 0.07, 0.35);
+        cairo_paint(ctx);
+    } else if (img) {
         if (!tile) {
             cairo_set_source_surface(ctx, img, 0, 0);
             cairo_paint(ctx);
@@ -244,237 +242,182 @@ static void render_background(xcb_pixmap_t pixmap) {
     cairo_surface_destroy(xcb_output);
 }
 
+static bool indicator_visible(void) {
+    return unlock_indicator &&
+           !(unlock_state < STATE_KEY_PRESSED && auth_state <= STATE_AUTH_IDLE);
+}
+
+static void draw_ring_overlay(cairo_t *ctx) {
+    const indicator_t indicator = {
+        .unlock_state = unlock_state,
+        .auth_state = auth_state,
+        .modifiers = modifier_string,
+        .layout = show_keyboard_layout ? layout_string : NULL,
+        .failed_attempts = show_failed_attempts ? failed_attempts : 0,
+        .highlight_start = (rand() % (int)(2 * M_PI * 100)) / 100.0,
+    };
+    draw_ring(ctx, &indicator);
+}
+
+static void draw_clock_overlay(cairo_t *ctx) {
+    char time_text[16] = "";
+    char date_text[64] = "";
+    const time_t now = time(NULL);
+    struct tm tm;
+
+    if (localtime_r(&now, &tm) == NULL ||
+        strftime(time_text, sizeof(time_text), "%H:%M", &tm) == 0 ||
+        strftime(date_text, sizeof(date_text), "%A, %d %B", &tm) == 0) {
+        return;
+    }
+    draw_clock(ctx, time_text, date_text);
+}
+
 /*
- * Draws the unlock indicator on top of the already-copied background pixmap.
+ * Renders an overlay of the given logical size into a new image surface, scaled
+ * according to the DPI setting. Returns NULL on error.
  */
-static void draw_indicator(xcb_pixmap_t pixmap) {
-    if (!unlock_indicator ||
-        (unlock_state < STATE_KEY_PRESSED && auth_state <= STATE_AUTH_IDLE)) {
-        return;
-    }
-
-    if (vistype == NULL) {
-        return;
-    }
-
+static cairo_surface_t *render_overlay(int width, int height, void (*draw)(cairo_t *)) {
     const double scaling_factor = get_dpi_value() / 96.0;
-    int button_diameter_physical = (int)ceil(scaling_factor * BUTTON_DIAMETER);
-    if (button_diameter_physical <= 0) {
-        return;
+    cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
+                                                          (int)ceil(scaling_factor * width),
+                                                          (int)ceil(scaling_factor * height));
+    if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
+        fprintf(stderr, "Could not create overlay surface: %s\n",
+                cairo_status_to_string(cairo_surface_status(surface)));
+        cairo_surface_destroy(surface);
+        return NULL;
     }
 
-    DEBUG("scaling_factor is %.f, physical diameter is %d px\n",
-          scaling_factor, button_diameter_physical);
-
-    /* Initialize cairo: Create one in-memory surface to render the unlock
-     * indicator on, create one XCB surface to actually draw (one or more,
-     * depending on the amount of screens) unlock indicators on. */
-    cairo_surface_t *output = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, button_diameter_physical, button_diameter_physical);
-    if (cairo_surface_status(output) != CAIRO_STATUS_SUCCESS) {
-        fprintf(stderr, "Could not create indicator surface: %s\n",
-                cairo_status_to_string(cairo_surface_status(output)));
-        cairo_surface_destroy(output);
-        return;
-    }
-
-    cairo_t *ctx = cairo_create(output);
+    cairo_t *ctx = cairo_create(surface);
     cairo_scale(ctx, scaling_factor, scaling_factor);
+    draw(ctx);
+    cairo_destroy(ctx);
+    return surface;
+}
 
-    /* Draw a (centered) circle with transparent background. */
-    cairo_set_line_width(ctx, 10.0);
-    cairo_arc(ctx,
-              BUTTON_CENTER /* x */,
-              BUTTON_CENTER /* y */,
-              BUTTON_RADIUS /* radius */,
-              0 /* start */,
-              2 * M_PI /* end */);
-
-    /* Use the appropriate color for the different PAM states
-     * (currently verifying, wrong password, or default) */
-    switch (auth_state) {
-        case STATE_AUTH_VERIFY:
-        case STATE_AUTH_LOCK:
-            cairo_set_source_rgba(ctx, 0, 114.0 / 255, 255.0 / 255, 0.75);
-            break;
-        case STATE_AUTH_WRONG:
-        case STATE_I3LOCK_LOCK_FAILED:
-            cairo_set_source_rgba(ctx, 250.0 / 255, 0, 0, 0.75);
-            break;
-        default:
-            if (unlock_state == STATE_NOTHING_TO_DELETE) {
-                cairo_set_source_rgba(ctx, 250.0 / 255, 0, 0, 0.75);
-                break;
-            }
-            cairo_set_source_rgba(ctx, 0, 0, 0, 0.75);
-            break;
-    }
-    cairo_fill_preserve(ctx);
-
-    bool use_dark_text = true;
-
-    switch (auth_state) {
-        case STATE_AUTH_VERIFY:
-        case STATE_AUTH_LOCK:
-            cairo_set_source_rgb(ctx, 51.0 / 255, 0, 250.0 / 255);
-            break;
-        case STATE_AUTH_WRONG:
-        case STATE_I3LOCK_LOCK_FAILED:
-            cairo_set_source_rgb(ctx, 125.0 / 255, 51.0 / 255, 0);
-            break;
-        case STATE_AUTH_IDLE:
-            if (unlock_state == STATE_NOTHING_TO_DELETE) {
-                cairo_set_source_rgb(ctx, 125.0 / 255, 51.0 / 255, 0);
-                break;
-            }
-
-            cairo_set_source_rgb(ctx, 51.0 / 255, 125.0 / 255, 0);
-            use_dark_text = false;
-            break;
-    }
-    cairo_stroke(ctx);
-
-    /* Draw an inner seperator line. */
-    cairo_set_source_rgb(ctx, 0, 0, 0);
-    cairo_set_line_width(ctx, 2.0);
-    cairo_arc(ctx,
-              BUTTON_CENTER /* x */,
-              BUTTON_CENTER /* y */,
-              BUTTON_RADIUS - 5 /* radius */,
-              0,
-              2 * M_PI);
-    cairo_stroke(ctx);
-
-    cairo_set_line_width(ctx, 10.0);
-
-    /* Display a (centered) text of the current PAM state. */
-    char *text = NULL;
-    /* We don't want to show more than a 3-digit number. */
-    char buf[4];
-
-    cairo_set_source_rgb(ctx, 0, 0, 0);
-    cairo_select_font_face(ctx, "sans-serif", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
-    cairo_set_font_size(ctx, 28.0);
-    switch (auth_state) {
-        case STATE_AUTH_VERIFY:
-            text = "Verifying…";
-            break;
-        case STATE_AUTH_LOCK:
-            text = "Locking…";
-            break;
-        case STATE_AUTH_WRONG:
-            text = "Wrong!";
-            break;
-        case STATE_I3LOCK_LOCK_FAILED:
-            text = "Lock failed!";
-            break;
-        default:
-            if (unlock_state == STATE_NOTHING_TO_DELETE) {
-                text = "No input";
-            }
-            if (show_failed_attempts && failed_attempts > 0) {
-                if (failed_attempts > 999) {
-                    text = "> 999";
-                } else {
-                    snprintf(buf, sizeof(buf), "%d", failed_attempts);
-                    text = buf;
-                }
-                cairo_set_source_rgb(ctx, 1, 0, 0);
-                cairo_set_font_size(ctx, 32.0);
-            }
-            break;
-    }
-
-    if (text) {
-        display_button_text(ctx, text, 0., use_dark_text);
-    }
-
-    if (modifier_string != NULL) {
-        cairo_set_font_size(ctx, 14.0);
-        display_button_text(ctx, modifier_string, 28., use_dark_text);
-    }
-    if (show_keyboard_layout && layout_string != NULL) {
-        cairo_set_font_size(ctx, 14.0);
-        display_button_text(ctx, layout_string, -28., use_dark_text);
-    }
-
-    /* After the user pressed any valid key or the backspace key, we
-     * highlight a random part of the unlock indicator to confirm this
-     * keypress. */
-    if (unlock_state == STATE_KEY_ACTIVE ||
-        unlock_state == STATE_BACKSPACE_ACTIVE) {
-        cairo_new_sub_path(ctx);
-        double highlight_start = (rand() % (int)(2 * M_PI * 100)) / 100.0;
-        cairo_arc(ctx,
-                  BUTTON_CENTER /* x */,
-                  BUTTON_CENTER /* y */,
-                  BUTTON_RADIUS /* radius */,
-                  highlight_start,
-                  highlight_start + (M_PI / 3.0));
-        if (unlock_state == STATE_KEY_ACTIVE) {
-            /* For normal keys, we use a lighter green. */
-            cairo_set_source_rgb(ctx, 51.0 / 255, 219.0 / 255, 0);
-        } else {
-            /* For backspace, we use red. */
-            cairo_set_source_rgb(ctx, 219.0 / 255, 51.0 / 255, 0);
-        }
-        cairo_stroke(ctx);
-
-        /* Draw two little separators for the highlighted part of the
-         * unlock indicator. */
-        cairo_set_source_rgb(ctx, 0, 0, 0);
-        cairo_arc(ctx,
-                  BUTTON_CENTER /* x */,
-                  BUTTON_CENTER /* y */,
-                  BUTTON_RADIUS /* radius */,
-                  highlight_start /* start */,
-                  highlight_start + (M_PI / 128.0) /* end */);
-        cairo_stroke(ctx);
-        cairo_arc(ctx,
-                  BUTTON_CENTER /* x */,
-                  BUTTON_CENTER /* y */,
-                  BUTTON_RADIUS /* radius */,
-                  (highlight_start + (M_PI / 3.0)) - (M_PI / 128.0) /* start */,
-                  highlight_start + (M_PI / 3.0) /* end */);
-        cairo_stroke(ctx);
-    }
-
-    cairo_surface_t *xcb_output = cairo_xcb_surface_create(conn, pixmap, vistype, (int)last_resolution[0], (int)last_resolution[1]);
-    if (cairo_surface_status(xcb_output) != CAIRO_STATUS_SUCCESS) {
-        fprintf(stderr, "Could not create output surface: %s\n",
-                cairo_status_to_string(cairo_surface_status(xcb_output)));
-        cairo_surface_destroy(xcb_output);
-        cairo_destroy(ctx);
-        cairo_surface_destroy(output);
+/*
+ * Restores the background behind one overlay position, composites the overlay
+ * (which may be NULL to only erase) and marks that area of the window for
+ * repainting. Nothing outside this rectangle is touched, which keeps the CPU
+ * and bandwidth cost of a keypress small.
+ */
+static void update_area(cairo_t *ctx, cairo_surface_t *target, cairo_surface_t *overlay,
+                        int x, int y, int width, int height) {
+    /* Clip to the screen, X11 coordinates are only 16 bits wide. */
+    const int left = x > 0 ? x : 0;
+    const int top = y > 0 ? y : 0;
+    const int right = x + width < (int)last_resolution[0] ? x + width : (int)last_resolution[0];
+    const int bottom = y + height < (int)last_resolution[1] ? y + height : (int)last_resolution[1];
+    if (right <= left || bottom <= top) {
         return;
     }
 
-    cairo_t *xcb_ctx = cairo_create(xcb_output);
+    cairo_surface_flush(target);
+    xcb_copy_area(conn, base_pixmap, bg_pixmap, bg_gc,
+                  (int16_t)left, (int16_t)top, (int16_t)left, (int16_t)top,
+                  (uint16_t)(right - left), (uint16_t)(bottom - top));
+    cairo_surface_mark_dirty_rectangle(target, left, top, right - left, bottom - top);
 
+    if (overlay != NULL) {
+        cairo_set_source_surface(ctx, overlay, x, y);
+        cairo_rectangle(ctx, x, y, width, height);
+        cairo_fill(ctx);
+        cairo_surface_flush(target);
+    }
+}
+
+static void clear_window_area(int x, int y, int width, int height) {
+    const int left = x > 0 ? x : 0;
+    const int top = y > 0 ? y : 0;
+    const int right = x + width < (int)last_resolution[0] ? x + width : (int)last_resolution[0];
+    const int bottom = y + height < (int)last_resolution[1] ? y + height : (int)last_resolution[1];
+    if (right > left && bottom > top) {
+        xcb_clear_area(conn, 0, win, (int16_t)left, (int16_t)top,
+                       (uint16_t)(right - left), (uint16_t)(bottom - top));
+    }
+}
+
+/* Pixel position and size of both overlays on one monitor. */
+typedef struct {
+    int ring_x, ring_y, ring_size;
+    int clock_x, clock_y, clock_width, clock_height;
+} layout_t;
+
+static layout_t monitor_layout(int x, int y, int width, int height) {
+    const double scaling_factor = get_dpi_value() / 96.0;
+    layout_t layout;
+
+    layout.ring_size = (int)ceil(scaling_factor * BUTTON_DIAMETER);
+    layout.ring_x = x + width / 2 - layout.ring_size / 2;
+    layout.ring_y = y + height / 2 - layout.ring_size / 2;
+    layout.clock_width = (int)ceil(scaling_factor * CLOCK_WIDTH);
+    layout.clock_height = (int)ceil(scaling_factor * CLOCK_HEIGHT);
+    layout.clock_x = x + width / 2 - layout.clock_width / 2;
+    layout.clock_y = layout.ring_y - layout.clock_height - (int)(scaling_factor * 12);
+    if (layout.clock_y < y) {
+        layout.clock_y = y;
+    }
+    return layout;
+}
+
+/* Number of positions at which the overlays are drawn. */
+static int monitor_count(void) {
+    /* Without information about the screens, we place the overlays in the
+     * middle of the X root window and hope for the best. */
+    return xr_screens > 0 ? xr_screens : 1;
+}
+
+static layout_t layout_for(int monitor) {
     if (xr_screens > 0) {
-        /* Composite the unlock indicator in the middle of each screen. */
-        for (int monitor = 0; monitor < xr_screens; monitor++) {
-            int x = (xr_resolutions[monitor].x + ((xr_resolutions[monitor].width / 2) - (button_diameter_physical / 2)));
-            int y = (xr_resolutions[monitor].y + ((xr_resolutions[monitor].height / 2) - (button_diameter_physical / 2)));
-            cairo_set_source_surface(xcb_ctx, output, x, y);
-            cairo_rectangle(xcb_ctx, x, y, button_diameter_physical, button_diameter_physical);
-            cairo_fill(xcb_ctx);
+        return monitor_layout(xr_resolutions[monitor].x, xr_resolutions[monitor].y,
+                              xr_resolutions[monitor].width, xr_resolutions[monitor].height);
+    }
+    return monitor_layout(0, 0, (int)last_resolution[0], (int)last_resolution[1]);
+}
+
+/*
+ * Updates the overlays on every monitor.
+ */
+static void draw_overlays(void) {
+    cairo_surface_t *target = cairo_xcb_surface_create(conn, bg_pixmap, vistype,
+                                                       (int)last_resolution[0], (int)last_resolution[1]);
+    if (cairo_surface_status(target) != CAIRO_STATUS_SUCCESS) {
+        fprintf(stderr, "Could not create output surface: %s\n",
+                cairo_status_to_string(cairo_surface_status(target)));
+        cairo_surface_destroy(target);
+        return;
+    }
+    cairo_t *ctx = cairo_create(target);
+
+    cairo_surface_t *ring = indicator_visible()
+                                ? render_overlay(BUTTON_DIAMETER, BUTTON_DIAMETER, draw_ring_overlay)
+                                : NULL;
+    cairo_surface_t *clock = show_clock
+                                 ? render_overlay(CLOCK_WIDTH, CLOCK_HEIGHT, draw_clock_overlay)
+                                 : NULL;
+
+    /* Restore and draw the clock first: on very small screens the areas
+     * overlap and the unlock indicator must stay on top. */
+    for (int monitor = 0; monitor < monitor_count(); monitor++) {
+        const layout_t l = layout_for(monitor);
+        if (show_clock) {
+            update_area(ctx, target, clock, l.clock_x, l.clock_y, l.clock_width, l.clock_height);
         }
-    } else {
-        /* We have no information about the screen sizes/positions, so we just
-         * place the unlock indicator in the middle of the X root window and
-         * hope for the best. */
-        int x = (last_resolution[0] / 2) - (button_diameter_physical / 2);
-        int y = (last_resolution[1] / 2) - (button_diameter_physical / 2);
-        cairo_set_source_surface(xcb_ctx, output, x, y);
-        cairo_rectangle(xcb_ctx, x, y, button_diameter_physical, button_diameter_physical);
-        cairo_fill(xcb_ctx);
+        if (unlock_indicator) {
+            update_area(ctx, target, ring, l.ring_x, l.ring_y, l.ring_size, l.ring_size);
+        }
     }
 
-    cairo_destroy(xcb_ctx);
-    cairo_surface_flush(xcb_output);
-    cairo_surface_destroy(xcb_output);
     cairo_destroy(ctx);
-    cairo_surface_destroy(output);
+    cairo_surface_flush(target);
+    cairo_surface_destroy(target);
+    if (ring != NULL) {
+        cairo_surface_destroy(ring);
+    }
+    if (clock != NULL) {
+        cairo_surface_destroy(clock);
+    }
 }
 
 /*
@@ -509,6 +452,9 @@ static bool ensure_pixmaps(void) {
     xcb_create_gc(conn, bg_gc, base_pixmap, 0, NULL);
 
     render_background(base_pixmap);
+    xcb_copy_area(conn, base_pixmap, bg_pixmap, bg_gc, 0, 0, 0, 0,
+                  (uint16_t)last_resolution[0], (uint16_t)last_resolution[1]);
+    full_repaint = true;
     return true;
 }
 
@@ -540,34 +486,72 @@ void free_bg_pixmap(void) {
     bg_resolution[1] = 0;
 }
 
+static bool strings_differ(const char *a, const char *b) {
+    if (a == NULL || b == NULL) {
+        return a != b;
+    }
+    return strcmp(a, b) != 0;
+}
+
+static void update_keyboard_strings(void) {
+    free(modifier_string);
+    modifier_string = NULL;
+    check_modifier_keys();
+    update_layout_string();
+}
+
 /*
- * Copies the static background, draws the indicator on top of it and swaps the
- * result in as the window background.
+ * Redraws only if the Caps Lock/Num Lock/layout texts changed while the unlock
+ * indicator is visible. XKB sends a state event for every modifier press, most
+ * of which change nothing on screen.
+ */
+void refresh_keyboard_status(void) {
+    char *old_modifiers = modifier_string ? strdup(modifier_string) : NULL;
+    char *old_layout = layout_string ? strdup(layout_string) : NULL;
+
+    update_keyboard_strings();
+
+    const bool changed = strings_differ(old_modifiers, modifier_string) ||
+                         (show_keyboard_layout && strings_differ(old_layout, layout_string));
+    free(old_modifiers);
+    free(old_layout);
+
+    if (changed && indicator_visible()) {
+        redraw_screen();
+    }
+}
+
+/*
+ * Draws the current state on top of the static background and repaints the
+ * affected parts of the window.
  *
  */
 void redraw_screen(void) {
     DEBUG("redraw_screen(unlock_state = %d, auth_state = %d)\n", unlock_state, auth_state);
 
-    if (modifier_string) {
-        free(modifier_string);
-        modifier_string = NULL;
-    }
-    check_modifier_keys();
-    update_layout_string();
+    update_keyboard_strings();
 
     if (!ensure_pixmaps()) {
         return;
     }
 
-    xcb_copy_area(conn, base_pixmap, bg_pixmap, bg_gc,
-                  0, 0, 0, 0,
-                  (uint16_t)last_resolution[0], (uint16_t)last_resolution[1]);
-    draw_indicator(bg_pixmap);
+    draw_overlays();
 
     xcb_change_window_attributes(conn, win, XCB_CW_BACK_PIXMAP, (uint32_t[]){bg_pixmap});
-    /* XXX: Possible optimization: Only update the area in the middle of the
-     * screen instead of the whole screen. */
-    xcb_clear_area(conn, 0, win, 0, 0, (uint16_t)last_resolution[0], (uint16_t)last_resolution[1]);
+    if (full_repaint) {
+        xcb_clear_area(conn, 0, win, 0, 0, (uint16_t)last_resolution[0], (uint16_t)last_resolution[1]);
+        full_repaint = false;
+    } else {
+        for (int monitor = 0; monitor < monitor_count(); monitor++) {
+            const layout_t l = layout_for(monitor);
+            if (show_clock) {
+                clear_window_area(l.clock_x, l.clock_y, l.clock_width, l.clock_height);
+            }
+            if (unlock_indicator) {
+                clear_window_area(l.ring_x, l.ring_y, l.ring_size, l.ring_size);
+            }
+        }
+    }
     xcb_flush(conn);
 }
 

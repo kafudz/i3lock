@@ -28,6 +28,10 @@ i3lock \- improved screen locker
 .RB [\|\-u\|]
 .RB [\|\-e\|]
 .RB [\|\-f\|]
+.RB [\|\-k\|]
+.RB [\|\-B\|[\|radius\|]\|]
+.RB [\|\-\-no\-blur\|]
+.RB [\|\-\-no\-clock\|]
 
 .SH RECOMMENDED USAGE
 .RB xss-lock
@@ -45,9 +49,9 @@ suspend until your screen is locked.
 
 .SH DESCRIPTION
 .B i3lock
-is a simple screen locker like slock. After starting it, you will see a white
-screen (you can configure the color/an image). You can return to your screen by
-entering your password.
+is a simple screen locker like slock. After starting it, you will see a blurred
+copy of your desktop with a clock (you can configure a color/an image instead).
+You can return to your screen by entering your password.
 
 .SH IMPROVEMENTS
 
@@ -116,7 +120,7 @@ support each one explicitly.
 
 .TP
 .BI \-c\  rrggbb \fR,\ \fB\-\-color= rrggbb
-Turn the screen into the given color instead of white. Color must be given in 3-byte
+Turn the screen into the given color instead of the blurred desktop. Color must be given in 3-byte
 format: rrggbb (i.e. ff0000 is red).
 
 .TP
@@ -149,6 +153,22 @@ Show the number of failed attempts, if any.
 .TP
 .B \-k, \-\-show-keyboard-layout
 Show the current keyboard layout.
+
+.TP
+.BR \-B [\fIradius\fR] ", " \-\-blur [=\fIradius\fR]
+Blur the background. Without \-i this blurs a screenshot of the desktop, which
+is also the default when neither \-i nor \-c is given. With \-i the image is
+blurred. The radius is given in pixels, from 1 to 200 (default 24). Write it
+without a space, as in \-B40 or \-\-blur=40. Small radii may leave large text
+readable.
+
+.TP
+.B \-\-no\-blur
+Do not blur anything.
+
+.TP
+.B \-\-no\-clock
+Hide the time and date.
 
 .TP
 .B \-\-debug

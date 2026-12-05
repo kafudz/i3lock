@@ -1,5 +1,6 @@
 #include <config.h>
 
+#include <errno.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -84,6 +85,22 @@ bool parse_hex_color(const char *hex, uint32_t *pixel) {
     }
 
     *pixel = value;
+    return true;
+}
+
+bool parse_int_range(const char *text, int min, int max, int *value) {
+    if (text == NULL || value == NULL || *text == '\0') {
+        return false;
+    }
+
+    errno = 0;
+    char *end = NULL;
+    long parsed = strtol(text, &end, 10);
+    if (errno != 0 || end == text || *end != '\0' || parsed < min || parsed > max) {
+        return false;
+    }
+
+    *value = (int)parsed;
     return true;
 }
 

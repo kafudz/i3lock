@@ -27,6 +27,11 @@ bool size_add(size_t a, size_t b, size_t *result);
 bool parse_hex_color(const char *hex, uint32_t *pixel);
 
 /*
+ * Parses a decimal integer and accepts it only if min <= value <= max.
+ */
+bool parse_int_range(const char *text, int min, int max, int *value);
+
+/*
  * Parses a raw image specification of the form <width>x<height>:<pixfmt>.
  * The pixel format is copied into pixfmt (including the terminating NUL).
  * Returns false for malformed input or dimensions that do not fit into an int.

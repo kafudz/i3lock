@@ -26,3 +26,27 @@ test_image = executable(
   dependencies: [config_h, cairo_dep],
 )
 test('image', test_image)
+
+test_blur = executable(
+  'test_blur',
+  'test_blur.c',
+  '../blur.c',
+  '../throttle.c',
+  '../util.c',
+  include_directories: inc,
+  dependencies: [config_h, cairo_dep],
+)
+test('blur', test_blur)
+
+# Renders the lock screen overlays; pass a file name to save a preview.
+test_render = executable(
+  'test_render',
+  'test_render.c',
+  '../blur.c',
+  '../image.c',
+  '../indicator_draw.c',
+  '../util.c',
+  include_directories: inc,
+  dependencies: [config_h, cairo_dep, m_dep],
+)
+test('render', test_render)

@@ -19,12 +19,15 @@ static void check(bool condition, const char *message) {
 }
 
 int main(void) {
+    /* One pixel per line. */
+    /* clang-format off */
     unsigned char pixels[12] = {
         255, 0, 0,
         0, 255, 0,
         0, 0, 255,
         255, 255, 255,
     };
+    /* clang-format on */
 
     char path[] = "/tmp/i3lock-image-test-XXXXXX";
     int fd = mkstemp(path);

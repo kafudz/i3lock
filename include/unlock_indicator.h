@@ -23,6 +23,7 @@ typedef enum {
 
 void free_bg_pixmap(void);
 void redraw_screen(void);
+void refresh_keyboard_status(void);
 void clear_indicator(void);
 
 #endif

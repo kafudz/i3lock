@@ -1,5 +1,12 @@
 UNRELEASED
 
+ • add a blurred background (-B/--blur, --no-blur), the default without -i/-c
+ • add a clock (--no-clock) and redesign the unlock indicator
+ • repaint only the clock and indicator areas, rate limit window raising and
+   wait with a backoff for the keyboard/pointer grab
+ • close the xss-lock sleep lock fd also with --nofork
+ • lock the password memory again after daemonizing
+ • disable core dumps and wipe temporary copies of typed input
  • fix a potential password buffer overflow when appending composed
    characters
  • wipe the complete password buffer, including stale data after

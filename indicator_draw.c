@@ -1,0 +1,202 @@
+/*
+ * vim:ts=4:sw=4:expandtab
+ *
+ * © 2010 Michael Stapelberg
+ *
+ * See LICENSE for licensing information
+ *
+ * indicator_draw.c: pure cairo drawing of the unlock indicator and the clock.
+ * It does not talk to X11, so it can be rendered in tests.
+ *
+ */
+#include <config.h>
+
+#include <math.h>
+#include <stdio.h>
+
+#include "indicator_draw.h"
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+typedef struct {
+    double red;
+    double green;
+    double blue;
+} rgb_t;
+
+static const rgb_t color_idle = {0.54, 0.71, 0.98};   /* soft blue */
+static const rgb_t color_key = {0.58, 0.89, 0.84};    /* teal */
+static const rgb_t color_erase = {0.98, 0.70, 0.53};  /* peach */
+static const rgb_t color_verify = {0.80, 0.65, 0.97}; /* lavender */
+static const rgb_t color_wrong = {0.95, 0.55, 0.66};  /* rose */
+static const rgb_t color_text = {0.93, 0.94, 0.97};
+
+static void set_color(cairo_t *ctx, rgb_t color, double alpha) {
+    cairo_set_source_rgba(ctx, color.red, color.green, color.blue, alpha);
+}
+
+static void select_font(cairo_t *ctx, cairo_font_weight_t weight, double size) {
+    cairo_select_font_face(ctx, "sans-serif", CAIRO_FONT_SLANT_NORMAL, weight);
+    cairo_set_font_size(ctx, size);
+}
+
+/* Draws text centered at (x, y), shrinking it if it is wider than max_width. */
+static void centered_text(cairo_t *ctx, const char *text, double x, double y,
+                          double size, double max_width) {
+    cairo_text_extents_t extents;
+
+    cairo_set_font_size(ctx, size);
+    cairo_text_extents(ctx, text, &extents);
+    if (extents.width > max_width && extents.width > 0) {
+        cairo_set_font_size(ctx, size * max_width / extents.width);
+        cairo_text_extents(ctx, text, &extents);
+    }
+
+    cairo_move_to(ctx,
+                  x - (extents.width / 2 + extents.x_bearing),
+                  y - (extents.height / 2 + extents.y_bearing));
+    cairo_show_text(ctx, text);
+    cairo_new_path(ctx);
+}
+
+/* A small padlock centered at (x, y). */
+static void draw_padlock(cairo_t *ctx, double x, double y, rgb_t color) {
+    set_color(ctx, color, 1.0);
+    cairo_set_line_cap(ctx, CAIRO_LINE_CAP_ROUND);
+
+    /* shackle */
+    cairo_set_line_width(ctx, 5.0);
+    cairo_arc(ctx, x, y - 9, 12, M_PI, 2 * M_PI);
+    cairo_line_to(ctx, x + 12, y);
+    cairo_move_to(ctx, x - 12, y - 9);
+    cairo_line_to(ctx, x - 12, y);
+    cairo_stroke(ctx);
+
+    /* body with rounded corners */
+    const double left = x - 20, top = y - 1, width = 40, height = 30, radius = 7;
+    cairo_new_sub_path(ctx);
+    cairo_arc(ctx, left + width - radius, top + radius, radius, -M_PI / 2, 0);
+    cairo_arc(ctx, left + width - radius, top + height - radius, radius, 0, M_PI / 2);
+    cairo_arc(ctx, left + radius, top + height - radius, radius, M_PI / 2, M_PI);
+    cairo_arc(ctx, left + radius, top + radius, radius, M_PI, 3 * M_PI / 2);
+    cairo_close_path(ctx);
+    cairo_fill(ctx);
+
+    /* keyhole */
+    cairo_set_source_rgba(ctx, 0.08, 0.09, 0.13, 1.0);
+    cairo_arc(ctx, x, y + 11, 4, 0, 2 * M_PI);
+    cairo_fill(ctx);
+    cairo_set_line_width(ctx, 3.0);
+    cairo_move_to(ctx, x, y + 12);
+    cairo_line_to(ctx, x, y + 20);
+    cairo_stroke(ctx);
+}
+
+void draw_ring(cairo_t *ctx, const indicator_t *indicator) {
+    const double center = BUTTON_CENTER;
+    rgb_t accent = color_idle;
+    const char *text = NULL;
+    char attempts[16];
+
+    switch (indicator->auth_state) {
+        case STATE_AUTH_VERIFY:
+            accent = color_verify;
+            text = "Verifying…";
+            break;
+        case STATE_AUTH_LOCK:
+            accent = color_verify;
+            text = "Locking…";
+            break;
+        case STATE_AUTH_WRONG:
+            accent = color_wrong;
+            text = "Wrong!";
+            break;
+        case STATE_I3LOCK_LOCK_FAILED:
+            accent = color_wrong;
+            text = "Lock failed!";
+            break;
+        case STATE_AUTH_IDLE:
+            if (indicator->unlock_state == STATE_NOTHING_TO_DELETE) {
+                accent = color_erase;
+                text = "No input";
+            } else if (indicator->failed_attempts > 0) {
+                accent = color_wrong;
+                if (indicator->failed_attempts > 999) {
+                    text = "> 999";
+                } else {
+                    snprintf(attempts, sizeof(attempts), "%d", indicator->failed_attempts);
+                    text = attempts;
+                }
+            }
+            break;
+    }
+
+    cairo_save(ctx);
+
+    /* translucent disc */
+    cairo_arc(ctx, center, center, BUTTON_RADIUS, 0, 2 * M_PI);
+    cairo_set_source_rgba(ctx, 0.08, 0.09, 0.13, 0.72);
+    cairo_fill(ctx);
+
+    /* soft glow, then the ring itself */
+    cairo_arc(ctx, center, center, BUTTON_RADIUS, 0, 2 * M_PI);
+    set_color(ctx, accent, 0.16);
+    cairo_set_line_width(ctx, 16.0);
+    cairo_stroke(ctx);
+    cairo_arc(ctx, center, center, BUTTON_RADIUS, 0, 2 * M_PI);
+    set_color(ctx, accent, 0.90);
+    cairo_set_line_width(ctx, 5.0);
+    cairo_stroke(ctx);
+
+    /* highlight a random part of the ring to confirm a keypress */
+    if (indicator->unlock_state == STATE_KEY_ACTIVE ||
+        indicator->unlock_state == STATE_BACKSPACE_ACTIVE) {
+        const rgb_t highlight = indicator->unlock_state == STATE_KEY_ACTIVE ? color_key : color_erase;
+        cairo_set_line_cap(ctx, CAIRO_LINE_CAP_ROUND);
+        cairo_arc(ctx, center, center, BUTTON_RADIUS,
+                  indicator->highlight_start, indicator->highlight_start + M_PI / 3);
+        set_color(ctx, highlight, 1.0);
+        cairo_set_line_width(ctx, 11.0);
+        cairo_stroke(ctx);
+    }
+
+    select_font(ctx, CAIRO_FONT_WEIGHT_NORMAL, 24.0);
+    set_color(ctx, color_text, 1.0);
+    if (text != NULL) {
+        centered_text(ctx, text, center, center, 26.0, 1.5 * BUTTON_RADIUS);
+    } else {
+        draw_padlock(ctx, center, center - 4, accent);
+        set_color(ctx, color_text, 1.0);
+    }
+
+    if (indicator->layout != NULL) {
+        centered_text(ctx, indicator->layout, center, center - 44, 13.0, 1.4 * BUTTON_RADIUS);
+    }
+    if (indicator->modifiers != NULL) {
+        set_color(ctx, color_erase, 1.0);
+        centered_text(ctx, indicator->modifiers, center, center + 46, 13.0, 1.4 * BUTTON_RADIUS);
+    }
+
+    cairo_restore(ctx);
+}
+
+/* Text with a subtle shadow, readable on bright and dark backgrounds. */
+static void shadowed_text(cairo_t *ctx, const char *text, double y, double size, double alpha) {
+    const double x = CLOCK_WIDTH / 2.0;
+
+    cairo_set_source_rgba(ctx, 0, 0, 0, 0.45);
+    centered_text(ctx, text, x + 1.5, y + 2, size, CLOCK_WIDTH - 20);
+    set_color(ctx, color_text, alpha);
+    centered_text(ctx, text, x, y, size, CLOCK_WIDTH - 20);
+}
+
+void draw_clock(cairo_t *ctx, const char *time_text, const char *date_text) {
+    cairo_save(ctx);
+    select_font(ctx, CAIRO_FONT_WEIGHT_BOLD, 76.0);
+    shadowed_text(ctx, time_text, 56, 76.0, 1.0);
+    select_font(ctx, CAIRO_FONT_WEIGHT_NORMAL, 20.0);
+    shadowed_text(ctx, date_text, 122, 20.0, 0.88);
+    cairo_restore(ctx);
+}

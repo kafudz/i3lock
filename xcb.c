@@ -219,15 +219,49 @@ static double monotonic_seconds(void) {
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
+static bool try_grab_pointer(xcb_connection_t *conn, xcb_screen_t *scr, xcb_cursor_t cursor) {
+    xcb_grab_pointer_cookie_t cookie = xcb_grab_pointer(
+        conn,
+        false,               /* get all pointer events specified by the following mask */
+        scr->root,           /* grab the root window */
+        XCB_NONE,            /* which events to let through */
+        XCB_GRAB_MODE_ASYNC, /* pointer events should continue as normal */
+        XCB_GRAB_MODE_ASYNC, /* keyboard mode */
+        XCB_NONE,            /* confine_to = in which window should the cursor stay */
+        cursor,              /* we change the cursor to whatever the user wanted */
+        XCB_CURRENT_TIME);
+
+    xcb_grab_pointer_reply_t *reply = xcb_grab_pointer_reply(conn, cookie, NULL);
+    bool success = reply != NULL && reply->status == XCB_GRAB_STATUS_SUCCESS;
+    free(reply);
+    return success;
+}
+
+static bool try_grab_keyboard(xcb_connection_t *conn, xcb_screen_t *scr) {
+    xcb_grab_keyboard_cookie_t cookie = xcb_grab_keyboard(
+        conn,
+        true,      /* report events */
+        scr->root, /* grab the root window */
+        XCB_CURRENT_TIME,
+        XCB_GRAB_MODE_ASYNC, /* process events as normal, do not require sync */
+        XCB_GRAB_MODE_ASYNC);
+
+    xcb_grab_keyboard_reply_t *reply = xcb_grab_keyboard_reply(conn, cookie, NULL);
+    bool success = reply != NULL && reply->status == XCB_GRAB_STATUS_SUCCESS;
+    free(reply);
+    return success;
+}
+
 /*
- * Repeatedly tries to grab pointer and keyboard (up to the specified number of
- * tries for each device).
+ * Repeatedly tries to grab pointer and keyboard until both succeed or
+ * timeout_ms elapsed for one of them. The pause between attempts grows from 1ms
+ * to 10ms, so that waiting for another grab to end does not busy-loop.
  *
  * Returns true if both grabs succeeded, false if not.
  *
  */
-bool grab_pointer_and_keyboard(xcb_connection_t *conn, xcb_screen_t *scr, xcb_cursor_t cursor, int tries) {
-    if (tries <= 0) {
+bool grab_pointer_and_keyboard(xcb_connection_t *conn, xcb_screen_t *scr, xcb_cursor_t cursor, int timeout_ms) {
+    if (timeout_ms <= 0) {
         return false;
     }
 
@@ -235,70 +269,83 @@ bool grab_pointer_and_keyboard(xcb_connection_t *conn, xcb_screen_t *scr, xcb_cu
     bool redrawn = false;
     const double start = monotonic_seconds();
 
-    bool pointer_grabbed = false;
-    for (int attempt = 0; attempt < tries; attempt++) {
-        xcb_grab_pointer_cookie_t pcookie = xcb_grab_pointer(
-            conn,
-            false,               /* get all pointer events specified by the following mask */
-            scr->root,           /* grab the root window */
-            XCB_NONE,            /* which events to let through */
-            XCB_GRAB_MODE_ASYNC, /* pointer events should continue as normal */
-            XCB_GRAB_MODE_ASYNC, /* keyboard mode */
-            XCB_NONE,            /* confine_to = in which window should the cursor stay */
-            cursor,              /* we change the cursor to whatever the user wanted */
-            XCB_CURRENT_TIME);
+    for (int device = 0; device < 2; device++) {
+        const double deadline = monotonic_seconds() + timeout_ms / 1000.0;
+        useconds_t pause = 1000;
 
-        xcb_grab_pointer_reply_t *preply = xcb_grab_pointer_reply(conn, pcookie, NULL);
-        bool success = preply != NULL && preply->status == XCB_GRAB_STATUS_SUCCESS;
-        free(preply);
+        while (!(device == 0 ? try_grab_pointer(conn, scr, cursor) : try_grab_keyboard(conn, scr))) {
+            if (monotonic_seconds() >= deadline || xcb_connection_has_error(conn)) {
+                return false;
+            }
 
-        if (success) {
-            pointer_grabbed = true;
-            break;
-        }
+            usleep(pause);
+            if (pause < 10000) {
+                pause += 1000;
+            }
 
-        /* Make this quite a bit slower. */
-        usleep(50);
-
-        if (!redrawn && (monotonic_seconds() - start) >= screen_redraw_timeout) {
-            redraw_screen();
-            redrawn = true;
+            if (!redrawn && (monotonic_seconds() - start) >= screen_redraw_timeout) {
+                redraw_screen();
+                redrawn = true;
+            }
         }
     }
 
-    if (!pointer_grabbed) {
-        return false;
+    return true;
+}
+
+/*
+ * Takes a screenshot of the whole root window. Only the common 32 bits per
+ * pixel TrueColor layout is supported, NULL is returned otherwise.
+ *
+ */
+cairo_surface_t *capture_screen(xcb_connection_t *conn, xcb_screen_t *scr) {
+    const uint16_t width = scr->width_in_pixels;
+    const uint16_t height = scr->height_in_pixels;
+    const xcb_setup_t *setup = xcb_get_setup(conn);
+    const xcb_visualtype_t *visual = get_root_visual_type(scr);
+    const uint32_t one = 1;
+    const uint8_t host_order = *(const uint8_t *)&one == 1 ? XCB_IMAGE_ORDER_LSB_FIRST : XCB_IMAGE_ORDER_MSB_FIRST;
+
+    if (width == 0 || height == 0 || visual == NULL || setup->image_byte_order != host_order ||
+        visual->red_mask != 0xff0000 || visual->green_mask != 0x00ff00 || visual->blue_mask != 0x0000ff) {
+        return NULL;
     }
 
-    bool keyboard_grabbed = false;
-    for (int attempt = 0; attempt < tries; attempt++) {
-        xcb_grab_keyboard_cookie_t kcookie = xcb_grab_keyboard(
-            conn,
-            true,      /* report events */
-            scr->root, /* grab the root window */
-            XCB_CURRENT_TIME,
-            XCB_GRAB_MODE_ASYNC, /* process events as normal, do not require sync */
-            XCB_GRAB_MODE_ASYNC);
-
-        xcb_grab_keyboard_reply_t *kreply = xcb_grab_keyboard_reply(conn, kcookie, NULL);
-        bool success = kreply != NULL && kreply->status == XCB_GRAB_STATUS_SUCCESS;
-        free(kreply);
-
-        if (success) {
-            keyboard_grabbed = true;
-            break;
-        }
-
-        /* Make this quite a bit slower. */
-        usleep(50);
-
-        if (!redrawn && (monotonic_seconds() - start) >= screen_redraw_timeout) {
-            redraw_screen();
-            redrawn = true;
-        }
+    xcb_get_image_reply_t *reply = xcb_get_image_reply(
+        conn,
+        xcb_get_image(conn, XCB_IMAGE_FORMAT_Z_PIXMAP, scr->root, 0, 0, width, height, UINT32_MAX),
+        NULL);
+    if (reply == NULL) {
+        return NULL;
     }
 
-    return keyboard_grabbed;
+    /* With 32 bits per pixel, rows need no padding. */
+    const size_t row_bytes = (size_t)width * 4;
+    const int length = xcb_get_image_data_length(reply);
+    if (length < 0 || (size_t)length / row_bytes != height || (size_t)length % row_bytes != 0) {
+        free(reply);
+        return NULL;
+    }
+
+    cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, width, height);
+    if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(surface);
+        surface = NULL;
+    } else {
+        cairo_surface_flush(surface);
+        unsigned char *dest = cairo_image_surface_get_data(surface);
+        const size_t stride = (size_t)cairo_image_surface_get_stride(surface);
+        const uint8_t *src = xcb_get_image_data(reply);
+        for (size_t y = 0; y < height; y++) {
+            memcpy(dest + y * stride, src + y * row_bytes, row_bytes);
+        }
+        cairo_surface_mark_dirty(surface);
+    }
+
+    /* The reply holds an unblurred copy of the screen. */
+    secure_zero(xcb_get_image_data(reply), (size_t)length);
+    free(reply);
+    return surface;
 }
 
 xcb_cursor_t create_cursor(xcb_connection_t *conn, xcb_screen_t *scr, xcb_window_t win, int choice) {

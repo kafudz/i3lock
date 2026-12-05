@@ -22,9 +22,55 @@ jobs:
       run: |
         docker build --pull --no-cache --rm -t=i3lock -f ci/Dockerfile .
         docker run -e CC -v $PWD:/usr/src:rw i3lock /bin/sh -c 'git config --global --add safe.directory /usr/src && mkdir build && cd build && CFLAGS="-Wformat -Wformat-security -Wextra -Wno-unused-parameter -Werror" meson .. && ninja && meson test --print-errorlogs'
+  smoke:
+    name: lock and unlock under Xvfb
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: build Docker container
+      run: |
+        docker build --pull -t=i3lock -f ci/Dockerfile .
+        printf 'FROM i3lock\nRUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth xdotool imagemagick feh procps libpam-modules fonts-dejavu-core\n' | docker build -t i3lock-smoke -
+    - name: sanitizer and release smoke tests
+      run: |
+        docker run -v $PWD:/usr/src:rw i3lock-smoke /bin/bash -ec '
+          git config --global --add safe.directory /usr/src
+          meson setup /tmp/asan -Db_sanitize=address,undefined
+          ninja -C /tmp/asan
+          meson setup /tmp/release --buildtype=release
+          ninja -C /tmp/release
+          tests/smoke.sh /tmp/asan/i3lock smoke-out/asan
+          pkill Xvfb || true
+          sleep 1
+          tests/smoke.sh /tmp/release/i3lock smoke-out/release mlock'
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: smoke-output
+        path: smoke-out/
+  pkgbuild:
+    name: Arch package
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: makepkg from this checkout
+      run: |
+        docker run -v $PWD:/repo:ro archlinux:base-devel /bin/bash -ec '
+          pacman -Syu --noconfirm git meson cairo libev libxcb libxkbcommon libxkbcommon-x11 pam xcb-util xcb-util-image xcb-util-xrm
+          useradd -m builder
+          install -d -o builder /build
+          sed "s|git+https://github.com/kafudz/i3lock.git|git+file:///repo|" /repo/PKGBUILD > /build/PKGBUILD
+          git config --system --add safe.directory "*"
+          cd /build
+          su builder -c makepkg
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          i3lock --version'
   formatting:
     name: Check formatting
-    runs-on: ubuntu-latest
+    # clang-format-15 is not packaged for newer releases.
+    runs-on: ubuntu-22.04
     steps:
     - uses: actions/checkout@v4
     - name: Install dependencies

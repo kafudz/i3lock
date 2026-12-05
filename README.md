@@ -1,8 +1,31 @@
 i3lock - improved screen locker
 ===============================
 [i3lock](https://i3wm.org/i3lock/) is a simple screen locker like slock.
-After starting it, you will see a white screen (you can configure the
-color/an image). You can return to your screen by entering your password.
+After starting it, you will see a blurred copy of your desktop with a clock
+(you can configure a color/an image instead). You can return to your screen by
+entering your password.
+
+What this fork adds
+-------------------
+- blurred background (`-B`, `--blur=radius`, `--no-blur`)
+- clock and date (`--no-clock`), updated once per minute
+- redesigned unlock indicator
+- only the changed parts of the screen are repainted
+- rate-limited window raising, so competing windows cannot pin the CPU
+
+```
+i3lock                          # blurred desktop
+i3lock --blur=40                # stronger blur
+i3lock -i wallpaper.png --blur  # blurred image
+i3lock -c 000000 --no-clock     # plain color
+```
+
+Arch Linux
+----------
+```
+makepkg -si
+```
+builds and installs the `i3lock-kafudz-git` package from this repository.
 
 Many little improvements have been made to i3lock over time:
 
