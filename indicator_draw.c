@@ -94,6 +94,24 @@ static void draw_padlock(cairo_t *ctx, double x, double y, rgb_t color) {
     cairo_stroke(ctx);
 }
 
+bool format_date(const struct tm *tm, char *buffer, size_t size) {
+    static const char *const days[] = {
+        "Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"};
+    static const char *const months[] = {
+        "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+        "Juli", "Agustus", "September", "Oktober", "November", "Desember"};
+
+    if (tm == NULL || buffer == NULL ||
+        tm->tm_wday < 0 || tm->tm_wday > 6 ||
+        tm->tm_mon < 0 || tm->tm_mon > 11) {
+        return false;
+    }
+
+    const int written = snprintf(buffer, size, "%s, %d %s",
+                                 days[tm->tm_wday], tm->tm_mday, months[tm->tm_mon]);
+    return written > 0 && (size_t)written < size;
+}
+
 void draw_ring(cairo_t *ctx, const indicator_t *indicator) {
     const double center = BUTTON_CENTER;
     rgb_t accent = color_idle;

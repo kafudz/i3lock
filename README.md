@@ -8,14 +8,14 @@ entering your password.
 What this fork adds
 -------------------
 - blurred background (`-B`, `--blur=radius`, `--no-blur`)
-- clock and date (`--no-clock`), updated once per minute
+- 24-hour clock and Indonesian date (`--no-clock`), updated once per minute
 - redesigned unlock indicator
 - only the changed parts of the screen are repainted
 - rate-limited window raising, so competing windows cannot pin the CPU
 
 ```
 i3lock                          # blurred desktop
-i3lock --blur=40                # stronger blur
+i3lock --blur=24                # softer blur than the default 40
 i3lock -i wallpaper.png --blur  # blurred image
 i3lock -c 000000 --no-clock     # plain color
 ```

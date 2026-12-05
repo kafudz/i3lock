@@ -1,5 +1,6 @@
 UNRELEASED
 
+ • stronger, darker default blur and an Indonesian date on the lock screen
  • add a blurred background (-B/--blur, --no-blur), the default without -i/-c
  • add a clock (--no-clock) and redesign the unlock indicator
  • repaint only the clock and indicator areas, rate limit window raising and

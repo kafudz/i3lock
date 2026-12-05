@@ -2,6 +2,8 @@
 #define _INDICATOR_DRAW_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <time.h>
 
 #include <cairo.h>
 
@@ -28,6 +30,13 @@ typedef struct {
 
 /* Draws the unlock indicator into a BUTTON_DIAMETER sized square. */
 void draw_ring(cairo_t *ctx, const indicator_t *indicator);
+
+/*
+ * Writes the date in Indonesian, such as "Sabtu, 5 Desember". The names are
+ * built in, so no id_ID locale has to be installed. Returns false if tm is out
+ * of range or the buffer is too small.
+ */
+bool format_date(const struct tm *tm, char *buffer, size_t size);
 
 /* Draws time and date into a CLOCK_WIDTH x CLOCK_HEIGHT area. */
 void draw_clock(cairo_t *ctx, const char *time_text, const char *date_text);

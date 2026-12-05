@@ -7,7 +7,9 @@
 
 #include <cairo.h>
 
-#define BLUR_RADIUS_DEFAULT 24
+#define BLUR_RADIUS_DEFAULT 40
+/* Opacity of the dark layer painted over the blurred background. */
+#define BLUR_DIM 0.50
 #define BLUR_RADIUS_MAX 200
 
 /*

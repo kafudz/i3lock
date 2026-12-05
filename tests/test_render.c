@@ -4,6 +4,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <cairo.h>
 
@@ -61,12 +62,22 @@ int main(int argc, char *argv[]) {
     cairo_pattern_set_extend(cairo_get_source(ctx), CAIRO_EXTEND_PAD);
     cairo_paint(ctx);
     cairo_restore(ctx);
-    cairo_set_source_rgba(ctx, 0.03, 0.04, 0.07, 0.35);
+    cairo_set_source_rgba(ctx, 0.03, 0.04, 0.07, BLUR_DIM);
     cairo_paint(ctx);
 
     cairo_save(ctx);
     cairo_translate(ctx, (SHEET_WIDTH - CLOCK_WIDTH) / 2.0, 24);
-    draw_clock(ctx, "10:43", "Saturday, 05 December");
+    const struct tm date = {.tm_wday = 6, .tm_mday = 5, .tm_mon = 11};
+    char date_text[64] = "";
+    char tiny[4];
+    if (!format_date(&date, date_text, sizeof(date_text)) ||
+        strcmp(date_text, "Sabtu, 5 Desember") != 0 ||
+        format_date(&date, tiny, sizeof(tiny)) ||
+        format_date(&(const struct tm){.tm_wday = 7}, date_text, sizeof(date_text))) {
+        fprintf(stderr, "FAIL: format_date\n");
+        return EXIT_FAILURE;
+    }
+    draw_clock(ctx, "11:32", date_text);
     cairo_restore(ctx);
 
     const indicator_t states[] = {

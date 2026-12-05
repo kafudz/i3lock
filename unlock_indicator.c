@@ -25,6 +25,7 @@
 #include "password.h"
 #include "util.h"
 #include "indicator_draw.h"
+#include "blur.h"
 
 /*******************************************************************************
  * Variables defined in i3lock.c.
@@ -220,7 +221,7 @@ static void render_background(xcb_pixmap_t pixmap) {
         cairo_pattern_set_extend(cairo_get_source(ctx), CAIRO_EXTEND_PAD);
         cairo_paint(ctx);
         cairo_restore(ctx);
-        cairo_set_source_rgba(ctx, 0.03, 0.04, 0.07, 0.35);
+        cairo_set_source_rgba(ctx, 0.03, 0.04, 0.07, BLUR_DIM);
         cairo_paint(ctx);
     } else if (img) {
         if (!tile) {
@@ -267,7 +268,7 @@ static void draw_clock_overlay(cairo_t *ctx) {
 
     if (localtime_r(&now, &tm) == NULL ||
         strftime(time_text, sizeof(time_text), "%H:%M", &tm) == 0 ||
-        strftime(date_text, sizeof(date_text), "%A, %d %B", &tm) == 0) {
+        !format_date(&tm, date_text, sizeof(date_text))) {
         return;
     }
     draw_clock(ctx, time_text, date_text);
