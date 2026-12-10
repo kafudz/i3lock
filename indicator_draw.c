@@ -200,21 +200,39 @@ void draw_ring(cairo_t *ctx, const indicator_t *indicator) {
     cairo_restore(ctx);
 }
 
-/* Text with a subtle shadow, readable on bright and dark backgrounds. */
-static void shadowed_text(cairo_t *ctx, const char *text, double y, double size, double alpha) {
-    const double x = CLOCK_WIDTH / 2.0;
-
-    cairo_set_source_rgba(ctx, 0, 0, 0, 0.45);
-    centered_text(ctx, text, x + 1.5, y + 2, size, CLOCK_WIDTH - 20);
-    set_color(ctx, color_text, alpha);
-    centered_text(ctx, text, x, y, size, CLOCK_WIDTH - 20);
+int clock_area_width(int stretch) {
+    if (stretch < CLOCK_STRETCH_MIN) {
+        stretch = CLOCK_STRETCH_MIN;
+    } else if (stretch > CLOCK_STRETCH_MAX) {
+        stretch = CLOCK_STRETCH_MAX;
+    }
+    return CLOCK_WIDTH * stretch / 100;
 }
 
-void draw_clock(cairo_t *ctx, const char *time_text, const char *date_text) {
+/* Text with a subtle shadow, readable on bright and dark backgrounds. */
+static void shadowed_text(cairo_t *ctx, const char *text, double x, double y, double size,
+                          double alpha, double max_width) {
+    cairo_set_source_rgba(ctx, 0, 0, 0, 0.45);
+    centered_text(ctx, text, x + 1.5, y + 2, size, max_width);
+    set_color(ctx, color_text, alpha);
+    centered_text(ctx, text, x, y, size, max_width);
+}
+
+void draw_clock(cairo_t *ctx, const char *time_text, const char *date_text, int stretch) {
+    const double width = clock_area_width(stretch);
+    const double factor = width / CLOCK_WIDTH;
+
     cairo_save(ctx);
+
+    /* Stretch only the time, around the middle of the area. */
+    cairo_save(ctx);
+    cairo_translate(ctx, width / 2.0, 0);
+    cairo_scale(ctx, factor, 1.0);
     select_font(ctx, CAIRO_FONT_WEIGHT_BOLD, 76.0);
-    shadowed_text(ctx, time_text, 56, 76.0, 1.0);
+    shadowed_text(ctx, time_text, 0, 56, 76.0, 1.0, (width - 20) / factor);
+    cairo_restore(ctx);
+
     select_font(ctx, CAIRO_FONT_WEIGHT_NORMAL, 20.0);
-    shadowed_text(ctx, date_text, 122, 20.0, 0.88);
+    shadowed_text(ctx, date_text, width / 2.0, 122, 20.0, 0.88, width - 20);
     cairo_restore(ctx);
 }

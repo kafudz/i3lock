@@ -139,7 +139,7 @@ for p in $pids; do
 done
 
 # 3: other backgrounds
-for args in "-c 000000 --no-clock" "-i $out/desktop.png -B" "-i $out/desktop.png -t --no-blur -u"; do
+for args in "--clock-width=250" "-c 000000 --no-clock" "-i $out/desktop.png -B" "-i $out/desktop.png -t --no-blur -u"; do
     # shellcheck disable=SC2086
     "$bin" -n $args 2>>"$out/i3lock-options.log" &
     pid=$!

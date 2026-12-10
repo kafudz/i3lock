@@ -66,7 +66,7 @@ int main(int argc, char *argv[]) {
     cairo_paint(ctx);
 
     cairo_save(ctx);
-    cairo_translate(ctx, (SHEET_WIDTH - CLOCK_WIDTH) / 2.0, 24);
+    cairo_translate(ctx, (SHEET_WIDTH - clock_area_width(CLOCK_STRETCH_DEFAULT)) / 2.0, 24);
     const struct tm date = {.tm_wday = 6, .tm_mday = 5, .tm_mon = 11};
     char date_text[64] = "";
     char tiny[4];
@@ -77,7 +77,7 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "FAIL: format_date\n");
         return EXIT_FAILURE;
     }
-    draw_clock(ctx, "11:32", date_text);
+    draw_clock(ctx, "11:32", date_text, CLOCK_STRETCH_DEFAULT);
     cairo_restore(ctx);
 
     const indicator_t states[] = {
@@ -95,6 +95,13 @@ int main(int argc, char *argv[]) {
         cairo_translate(ctx, 30 + (double)(i % 4) * 233, 200 + (double)(i / 4) * 220);
         draw_ring(ctx, &states[i]);
         cairo_restore(ctx);
+    }
+
+    if (clock_area_width(CLOCK_STRETCH_MIN) != CLOCK_WIDTH ||
+        clock_area_width(CLOCK_STRETCH_MAX + 500) != CLOCK_WIDTH * CLOCK_STRETCH_MAX / 100 ||
+        clock_area_width(-5) != CLOCK_WIDTH) {
+        fprintf(stderr, "FAIL: clock_area_width\n");
+        return EXIT_FAILURE;
     }
 
     int status = EXIT_SUCCESS;

@@ -32,6 +32,7 @@ i3lock \- improved screen locker
 .RB [\|\-B\|[\|radius\|]\|]
 .RB [\|\-\-no\-blur\|]
 .RB [\|\-\-no\-clock\|]
+.RB [\|\-\-clock\-width=\fIpercent\fR\|]
 
 .SH RECOMMENDED USAGE
 .RB xss-lock
@@ -170,6 +171,11 @@ Do not blur anything.
 .B \-\-no\-clock
 Hide the time and date. The time uses the 24-hour format and the date is shown
 in Indonesian.
+
+.TP
+.BI \-\-clock\-width= percent
+Stretch the time horizontally, in percent of the normal width, from 100 to 300
+(default 140). The date keeps its normal width.
 
 .TP
 .B \-\-debug

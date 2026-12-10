@@ -63,6 +63,8 @@ extern bool show_keyboard_layout;
 extern int failed_attempts;
 /* Whether the clock is displayed. */
 extern bool show_clock;
+/* Horizontal stretch of the clock in percent. */
+extern int clock_stretch;
 /* Blurred background, takes precedence over img. */
 extern cairo_surface_t *blurred;
 
@@ -271,7 +273,7 @@ static void draw_clock_overlay(cairo_t *ctx) {
         !format_date(&tm, date_text, sizeof(date_text))) {
         return;
     }
-    draw_clock(ctx, time_text, date_text);
+    draw_clock(ctx, time_text, date_text, clock_stretch);
 }
 
 /*
@@ -352,7 +354,7 @@ static layout_t monitor_layout(int x, int y, int width, int height) {
     layout.ring_size = (int)ceil(scaling_factor * BUTTON_DIAMETER);
     layout.ring_x = x + width / 2 - layout.ring_size / 2;
     layout.ring_y = y + height / 2 - layout.ring_size / 2;
-    layout.clock_width = (int)ceil(scaling_factor * CLOCK_WIDTH);
+    layout.clock_width = (int)ceil(scaling_factor * clock_area_width(clock_stretch));
     layout.clock_height = (int)ceil(scaling_factor * CLOCK_HEIGHT);
     layout.clock_x = x + width / 2 - layout.clock_width / 2;
     layout.clock_y = layout.ring_y - layout.clock_height - (int)(scaling_factor * 12);
@@ -395,7 +397,7 @@ static void draw_overlays(void) {
                                 ? render_overlay(BUTTON_DIAMETER, BUTTON_DIAMETER, draw_ring_overlay)
                                 : NULL;
     cairo_surface_t *clock = show_clock
-                                 ? render_overlay(CLOCK_WIDTH, CLOCK_HEIGHT, draw_clock_overlay)
+                                 ? render_overlay(clock_area_width(clock_stretch), CLOCK_HEIGHT, draw_clock_overlay)
                                  : NULL;
 
     /* Restore and draw the clock first: on very small screens the areas

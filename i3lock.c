@@ -48,6 +48,7 @@
 #include "password.h"
 #include "util.h"
 #include "blur.h"
+#include "indicator_draw.h"
 #include "throttle.h"
 
 #define TSTAMP_N_SECS(n) (n * 1.0)
@@ -84,6 +85,7 @@ static throttle_t raise_throttle = {.window = RAISE_WINDOW, .limit = RAISE_LIMIT
 static int32_t core_device_id = -1;
 static bool authenticated = false;
 bool show_clock = true;
+int clock_stretch = CLOCK_STRETCH_DEFAULT;
 cairo_surface_t *blurred = NULL;
 extern unlock_state_t unlock_state;
 extern auth_state_t auth_state;
@@ -953,6 +955,7 @@ int main(int argc, char *argv[]) {
         {"blur", optional_argument, NULL, 'B'},
         {"no-blur", no_argument, NULL, 0},
         {"no-clock", no_argument, NULL, 0},
+        {"clock-width", required_argument, NULL, 0},
         {NULL, no_argument, NULL, 0}};
 
     int code = EXIT_FAILURE;
@@ -1018,6 +1021,11 @@ int main(int argc, char *argv[]) {
                     blur_disabled = true;
                 } else if (strcmp(longopts[longoptind].name, "no-clock") == 0) {
                     show_clock = false;
+                } else if (strcmp(longopts[longoptind].name, "clock-width") == 0) {
+                    if (!parse_int_range(optarg, CLOCK_STRETCH_MIN, CLOCK_STRETCH_MAX, &clock_stretch)) {
+                        errx(EXIT_FAILURE, "clock width must be a percentage from %d to %d",
+                             CLOCK_STRETCH_MIN, CLOCK_STRETCH_MAX);
+                    }
                 } else if (strcmp(longopts[longoptind].name, "debug") == 0) {
                     debug_mode = true;
                 } else if (strcmp(longopts[longoptind].name, "raw") == 0) {
@@ -1039,7 +1047,7 @@ int main(int argc, char *argv[]) {
             default:
                 errx(code, "Syntax: i3lock [-v] [-n] [-b] [-d] [-c color] [-u] [-p win|default]"
                            " [-i image.png] [-t] [-e] [-I timeout] [-f] [-k]"
-                           " [-B[radius]|--blur[=radius]] [--no-blur] [--no-clock]");
+                           " [-B[radius]|--blur[=radius]] [--no-blur] [--no-clock] [--clock-width=percent]");
         }
     }
 

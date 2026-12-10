@@ -18,6 +18,7 @@ i3lock                          # blurred desktop
 i3lock --blur=24                # softer blur than the default 40
 i3lock -i wallpaper.png --blur  # blurred image
 i3lock -c 000000 --no-clock     # plain color
+i3lock --clock-width=200        # extra wide clock
 ```
 
 Arch Linux

@@ -14,6 +14,10 @@
 #define BUTTON_CENTER (BUTTON_RADIUS + 10)
 #define BUTTON_DIAMETER (2 * BUTTON_CENTER)
 #define CLOCK_WIDTH 520
+/* Horizontal stretch of the time in percent. */
+#define CLOCK_STRETCH_DEFAULT 140
+#define CLOCK_STRETCH_MIN 100
+#define CLOCK_STRETCH_MAX 300
 #define CLOCK_HEIGHT 150
 
 typedef struct {
@@ -38,7 +42,13 @@ void draw_ring(cairo_t *ctx, const indicator_t *indicator);
  */
 bool format_date(const struct tm *tm, char *buffer, size_t size);
 
-/* Draws time and date into a CLOCK_WIDTH x CLOCK_HEIGHT area. */
-void draw_clock(cairo_t *ctx, const char *time_text, const char *date_text);
+/* Logical width of the clock area for a stretch given in percent. */
+int clock_area_width(int stretch);
+
+/*
+ * Draws time and date into a clock_area_width(stretch) x CLOCK_HEIGHT area.
+ * Only the time is stretched, the date keeps its natural width.
+ */
+void draw_clock(cairo_t *ctx, const char *time_text, const char *date_text, int stretch);
 
 #endif
