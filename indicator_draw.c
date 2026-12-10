@@ -209,6 +209,16 @@ int clock_area_width(int stretch) {
     return CLOCK_WIDTH * stretch / 100;
 }
 
+/* Vertical scale of the time: the geometric middle between none and stretch. */
+static double vertical_scale(int stretch) {
+    return sqrt((double)clock_area_width(stretch) / CLOCK_WIDTH);
+}
+
+int clock_area_height(int stretch) {
+    /* The glyphs reach about 84 units below the top of the area. */
+    return CLOCK_HEIGHT + (int)ceil(84.0 * (vertical_scale(stretch) - 1.0));
+}
+
 /* Text with a subtle shadow, readable on bright and dark backgrounds. */
 static void shadowed_text(cairo_t *ctx, const char *text, double x, double y, double size,
                           double alpha, double max_width) {
@@ -221,18 +231,19 @@ static void shadowed_text(cairo_t *ctx, const char *text, double x, double y, do
 void draw_clock(cairo_t *ctx, const char *time_text, const char *date_text, int stretch) {
     const double width = clock_area_width(stretch);
     const double factor = width / CLOCK_WIDTH;
+    const double lift = vertical_scale(stretch);
 
     cairo_save(ctx);
 
     /* Stretch only the time, around the middle of the area. */
     cairo_save(ctx);
     cairo_translate(ctx, width / 2.0, 0);
-    cairo_scale(ctx, factor, 1.0);
+    cairo_scale(ctx, factor, lift);
     select_font(ctx, CAIRO_FONT_WEIGHT_BOLD, 76.0);
     shadowed_text(ctx, time_text, 0, 56, 76.0, 1.0, (width - 20) / factor);
     cairo_restore(ctx);
 
     select_font(ctx, CAIRO_FONT_WEIGHT_NORMAL, 20.0);
-    shadowed_text(ctx, date_text, width / 2.0, 122, 20.0, 0.88, width - 20);
+    shadowed_text(ctx, date_text, width / 2.0, 122 + 84.0 * (lift - 1.0), 20.0, 0.88, width - 20);
     cairo_restore(ctx);
 }

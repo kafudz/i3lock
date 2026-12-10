@@ -1,6 +1,6 @@
 UNRELEASED
 
- • wider clock by default, adjustable with --clock-width=percent
+ • wider and higher clock by default, adjustable with --clock-width=percent
  • stronger, darker default blur and an Indonesian date on the lock screen
  • add a blurred background (-B/--blur, --no-blur), the default without -i/-c
  • add a clock (--no-clock) and redesign the unlock indicator

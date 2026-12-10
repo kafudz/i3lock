@@ -99,7 +99,10 @@ int main(int argc, char *argv[]) {
 
     if (clock_area_width(CLOCK_STRETCH_MIN) != CLOCK_WIDTH ||
         clock_area_width(CLOCK_STRETCH_MAX + 500) != CLOCK_WIDTH * CLOCK_STRETCH_MAX / 100 ||
-        clock_area_width(-5) != CLOCK_WIDTH) {
+        clock_area_width(-5) != CLOCK_WIDTH ||
+        clock_area_height(CLOCK_STRETCH_MIN) != CLOCK_HEIGHT ||
+        clock_area_height(CLOCK_STRETCH_MAX) <= clock_area_height(CLOCK_STRETCH_DEFAULT) ||
+        clock_area_height(CLOCK_STRETCH_DEFAULT) <= CLOCK_HEIGHT) {
         fprintf(stderr, "FAIL: clock_area_width\n");
         return EXIT_FAILURE;
     }

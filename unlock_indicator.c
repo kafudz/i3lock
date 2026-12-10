@@ -355,7 +355,7 @@ static layout_t monitor_layout(int x, int y, int width, int height) {
     layout.ring_x = x + width / 2 - layout.ring_size / 2;
     layout.ring_y = y + height / 2 - layout.ring_size / 2;
     layout.clock_width = (int)ceil(scaling_factor * clock_area_width(clock_stretch));
-    layout.clock_height = (int)ceil(scaling_factor * CLOCK_HEIGHT);
+    layout.clock_height = (int)ceil(scaling_factor * clock_area_height(clock_stretch));
     layout.clock_x = x + width / 2 - layout.clock_width / 2;
     layout.clock_y = layout.ring_y - layout.clock_height - (int)(scaling_factor * 12);
     if (layout.clock_y < y) {
@@ -397,7 +397,7 @@ static void draw_overlays(void) {
                                 ? render_overlay(BUTTON_DIAMETER, BUTTON_DIAMETER, draw_ring_overlay)
                                 : NULL;
     cairo_surface_t *clock = show_clock
-                                 ? render_overlay(clock_area_width(clock_stretch), CLOCK_HEIGHT, draw_clock_overlay)
+                                 ? render_overlay(clock_area_width(clock_stretch), clock_area_height(clock_stretch), draw_clock_overlay)
                                  : NULL;
 
     /* Restore and draw the clock first: on very small screens the areas

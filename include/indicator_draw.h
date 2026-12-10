@@ -45,9 +45,14 @@ bool format_date(const struct tm *tm, char *buffer, size_t size);
 /* Logical width of the clock area for a stretch given in percent. */
 int clock_area_width(int stretch);
 
+/* Logical height of the clock area, the time grows taller as it grows wider. */
+int clock_area_height(int stretch);
+
 /*
- * Draws time and date into a clock_area_width(stretch) x CLOCK_HEIGHT area.
- * Only the time is stretched, the date keeps its natural width.
+ * Draws time and date into a clock_area_width(stretch) x clock_area_height(stretch)
+ * area. Only the time is scaled, the date keeps its natural size. The time grows
+ * by the stretch horizontally and by its square root vertically, so it gets wider
+ * and higher in balance and keeps pleasant proportions.
  */
 void draw_clock(cairo_t *ctx, const char *time_text, const char *date_text, int stretch);
 
