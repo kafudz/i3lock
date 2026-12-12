@@ -81,6 +81,7 @@ static struct ev_timer clear_indicator_timeout;
 static struct ev_timer discard_passwd_timeout;
 static struct ev_timer redraw_timeout;
 static struct ev_timer raise_timeout;
+static struct ev_timer shake_timeout;
 static throttle_t raise_throttle = {.window = RAISE_WINDOW, .limit = RAISE_LIMIT};
 static int32_t core_device_id = -1;
 static bool authenticated = false;
@@ -292,9 +293,15 @@ static void input_done(void) {
     if (failed_attempts < 999) {
         failed_attempts += 1;
     }
+    if (unlock_indicator) {
+        indicator_shake(password_chars());
+    }
     clear_input();
     if (unlock_indicator) {
         redraw_screen();
+        ev_timer_stop(main_loop, &shake_timeout);
+        ev_timer_set(&shake_timeout, 0.025, 0.025);
+        ev_timer_start(main_loop, &shake_timeout);
     }
 
     /* Clear this state after 2 seconds (unless the user enters another
@@ -310,6 +317,15 @@ static void input_done(void) {
     if (beep) {
         xcb_bell(conn, 100);
         xcb_flush(conn);
+    }
+}
+
+/* Redraws about 40 times per second while the box shakes, then stops. */
+static void shake_timeout_cb(EV_P_ ev_timer *w, int revents) {
+    (void)revents;
+    redraw_screen();
+    if (!indicator_shaking()) {
+        stop_timer(w);
     }
 }
 
@@ -1222,6 +1238,7 @@ int main(int argc, char *argv[]) {
     ev_init(&discard_passwd_timeout, discard_passwd_cb);
     ev_init(&redraw_timeout, redraw_timeout_cb);
     ev_init(&raise_timeout, raise_timeout_cb);
+    ev_init(&shake_timeout, shake_timeout_cb);
 
     /* Display the "locking…" message while trying to grab the pointer/keyboard. */
     auth_state = STATE_AUTH_LOCK;

@@ -9,7 +9,7 @@ What this fork adds
 -------------------
 - blurred background (`-B`, `--blur=radius`, `--no-blur`)
 - 24-hour clock and Indonesian date (`--no-clock`), updated once per minute
-- redesigned unlock indicator
+- square unlock indicator with one dot per typed character, which shakes after a wrong password
 - only the changed parts of the screen are repainted
 - rate-limited window raising, so competing windows cannot pin the CPU
 

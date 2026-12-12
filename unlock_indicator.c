@@ -25,6 +25,7 @@
 #include "password.h"
 #include "util.h"
 #include "indicator_draw.h"
+#include "password.h"
 #include "blur.h"
 
 /*******************************************************************************
@@ -245,21 +246,52 @@ static void render_background(xcb_pixmap_t pixmap) {
     cairo_surface_destroy(xcb_output);
 }
 
+static double monotonic_seconds_now(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return 0.0;
+    }
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+/* Start of the running shake animation, negative if there is none. */
+static double shake_started = -1.0;
+static size_t shake_chars = 0;
+
+void indicator_shake(size_t chars) {
+    shake_started = monotonic_seconds_now();
+    shake_chars = chars;
+}
+
+bool indicator_shaking(void) {
+    return shake_started >= 0 && monotonic_seconds_now() - shake_started < SHAKE_DURATION;
+}
+
 static bool indicator_visible(void) {
     return unlock_indicator &&
            !(unlock_state < STATE_KEY_PRESSED && auth_state <= STATE_AUTH_IDLE);
 }
 
 static void draw_ring_overlay(cairo_t *ctx) {
+    const bool shaking = indicator_shaking();
+    size_t chars = password_chars();
+    if (chars == 0 && shaking) {
+        /* the typed password is already gone, show what was wrong */
+        chars = shake_chars;
+    }
+
     const indicator_t indicator = {
         .unlock_state = unlock_state,
         .auth_state = auth_state,
         .modifiers = modifier_string,
         .layout = show_keyboard_layout ? layout_string : NULL,
         .failed_attempts = show_failed_attempts ? failed_attempts : 0,
-        .highlight_start = (rand() % (int)(2 * M_PI * 100)) / 100.0,
+        .chars = chars,
     };
-    draw_ring(ctx, &indicator);
+
+    const double elapsed = shaking ? monotonic_seconds_now() - shake_started : 0.0;
+    cairo_translate(ctx, SHAKE_MARGIN + shake_offset(elapsed), 0);
+    draw_indicator(ctx, &indicator);
 }
 
 static void draw_clock_overlay(cairo_t *ctx) {
@@ -343,7 +375,7 @@ static void clear_window_area(int x, int y, int width, int height) {
 
 /* Pixel position and size of both overlays on one monitor. */
 typedef struct {
-    int ring_x, ring_y, ring_size;
+    int ring_x, ring_y, ring_width, ring_height;
     int clock_x, clock_y, clock_width, clock_height;
 } layout_t;
 
@@ -351,9 +383,10 @@ static layout_t monitor_layout(int x, int y, int width, int height) {
     const double scaling_factor = get_dpi_value() / 96.0;
     layout_t layout;
 
-    layout.ring_size = (int)ceil(scaling_factor * BUTTON_DIAMETER);
-    layout.ring_x = x + width / 2 - layout.ring_size / 2;
-    layout.ring_y = y + height / 2 - layout.ring_size / 2;
+    layout.ring_width = (int)ceil(scaling_factor * BUTTON_AREA_WIDTH);
+    layout.ring_height = (int)ceil(scaling_factor * BUTTON_DIAMETER);
+    layout.ring_x = x + width / 2 - layout.ring_width / 2;
+    layout.ring_y = y + height / 2 - layout.ring_height / 2;
     layout.clock_width = (int)ceil(scaling_factor * clock_area_width(clock_stretch));
     layout.clock_height = (int)ceil(scaling_factor * clock_area_height(clock_stretch));
     layout.clock_x = x + width / 2 - layout.clock_width / 2;
@@ -394,7 +427,7 @@ static void draw_overlays(void) {
     cairo_t *ctx = cairo_create(target);
 
     cairo_surface_t *ring = indicator_visible()
-                                ? render_overlay(BUTTON_DIAMETER, BUTTON_DIAMETER, draw_ring_overlay)
+                                ? render_overlay(BUTTON_AREA_WIDTH, BUTTON_DIAMETER, draw_ring_overlay)
                                 : NULL;
     cairo_surface_t *clock = show_clock
                                  ? render_overlay(clock_area_width(clock_stretch), clock_area_height(clock_stretch), draw_clock_overlay)
@@ -408,7 +441,7 @@ static void draw_overlays(void) {
             update_area(ctx, target, clock, l.clock_x, l.clock_y, l.clock_width, l.clock_height);
         }
         if (unlock_indicator) {
-            update_area(ctx, target, ring, l.ring_x, l.ring_y, l.ring_size, l.ring_size);
+            update_area(ctx, target, ring, l.ring_x, l.ring_y, l.ring_width, l.ring_height);
         }
     }
 
@@ -551,7 +584,7 @@ void redraw_screen(void) {
                 clear_window_area(l.clock_x, l.clock_y, l.clock_width, l.clock_height);
             }
             if (unlock_indicator) {
-                clear_window_area(l.ring_x, l.ring_y, l.ring_size, l.ring_size);
+                clear_window_area(l.ring_x, l.ring_y, l.ring_width, l.ring_height);
             }
         }
     }

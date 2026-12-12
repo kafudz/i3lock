@@ -2,6 +2,7 @@
  * Draws every state of the unlock indicator on a blurred background. Run with a
  * file name argument to write a PNG preview.
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -82,18 +83,20 @@ int main(int argc, char *argv[]) {
 
     const indicator_t states[] = {
         {.unlock_state = STATE_KEY_PRESSED},
-        {.unlock_state = STATE_KEY_ACTIVE, .highlight_start = 5.2, .layout = "English (US)"},
-        {.unlock_state = STATE_BACKSPACE_ACTIVE, .highlight_start = 0.6, .modifiers = "Caps Lock"},
+        {.unlock_state = STATE_KEY_ACTIVE, .chars = 5, .layout = "English (US)"},
+        {.unlock_state = STATE_BACKSPACE_ACTIVE, .chars = 3, .modifiers = "Caps Lock"},
         {.unlock_state = STATE_NOTHING_TO_DELETE},
-        {.auth_state = STATE_AUTH_VERIFY},
-        {.auth_state = STATE_AUTH_WRONG},
-        {.unlock_state = STATE_KEY_PRESSED, .failed_attempts = 3},
+        {.auth_state = STATE_AUTH_VERIFY, .chars = 9},
+        {.auth_state = STATE_AUTH_WRONG, .chars = 9},
+        {.unlock_state = STATE_KEY_PRESSED, .failed_attempts = 3, .chars = 26},
         {.auth_state = STATE_I3LOCK_LOCK_FAILED},
     };
     for (size_t i = 0; i < sizeof(states) / sizeof(states[0]); i++) {
         cairo_save(ctx);
         cairo_translate(ctx, 30 + (double)(i % 4) * 233, 200 + (double)(i / 4) * 220);
-        draw_ring(ctx, &states[i]);
+        /* the wrong password is drawn in the middle of its shake */
+        cairo_translate(ctx, i == 5 ? shake_offset(0.08) : 0.0, 0);
+        draw_indicator(ctx, &states[i]);
         cairo_restore(ctx);
     }
 
@@ -104,6 +107,18 @@ int main(int argc, char *argv[]) {
         clock_area_height(CLOCK_STRETCH_MAX) <= clock_area_height(CLOCK_STRETCH_DEFAULT) ||
         clock_area_height(CLOCK_STRETCH_DEFAULT) <= CLOCK_HEIGHT) {
         fprintf(stderr, "FAIL: clock_area_width\n");
+        return EXIT_FAILURE;
+    }
+
+    double widest = 0;
+    for (double t = 0; t < SHAKE_DURATION; t += 0.001) {
+        const double offset = shake_offset(t);
+        widest = fmax(widest, fabs(offset));
+    }
+    if (shake_offset(-1) != 0 || shake_offset(0) != 0 || shake_offset(SHAKE_DURATION) != 0 ||
+        shake_offset(100) != 0 || widest > SHAKE_AMPLITUDE || widest < SHAKE_AMPLITUDE / 2 ||
+        SHAKE_AMPLITUDE >= SHAKE_MARGIN) {
+        fprintf(stderr, "FAIL: shake_offset\n");
         return EXIT_FAILURE;
     }
 

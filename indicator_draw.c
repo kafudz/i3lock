@@ -12,6 +12,7 @@
 #include <config.h>
 
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 
 #include "indicator_draw.h"
@@ -112,8 +113,74 @@ bool format_date(const struct tm *tm, char *buffer, size_t size) {
     return written > 0 && (size_t)written < size;
 }
 
-void draw_ring(cairo_t *ctx, const indicator_t *indicator) {
+static void rounded_rectangle(cairo_t *ctx, double x, double y, double width, double height, double radius) {
+    cairo_new_sub_path(ctx);
+    cairo_arc(ctx, x + width - radius, y + radius, radius, -M_PI / 2, 0);
+    cairo_arc(ctx, x + width - radius, y + height - radius, radius, 0, M_PI / 2);
+    cairo_arc(ctx, x + radius, y + height - radius, radius, M_PI / 2, M_PI);
+    cairo_arc(ctx, x + radius, y + radius, radius, M_PI, 3 * M_PI / 2);
+    cairo_close_path(ctx);
+}
+
+double shake_offset(double elapsed) {
+    if (elapsed <= 0 || elapsed >= SHAKE_DURATION) {
+        return 0.0;
+    }
+    const double remaining = 1.0 - elapsed / SHAKE_DURATION;
+    return SHAKE_AMPLITUDE * remaining * remaining * sin(2 * M_PI * SHAKE_FREQUENCY * elapsed);
+}
+
+/* The field in the lower part of the box, with one dot per typed character. */
+static void draw_field(cairo_t *ctx, const indicator_t *indicator, rgb_t accent) {
+    const double left = BUTTON_CENTER - BUTTON_RADIUS + 20;
+    const double width = 2 * BUTTON_RADIUS - 40;
+    const double top = BUTTON_CENTER + 12;
+    const double height = 40;
+    const double middle = top + height / 2;
+    const bool key = indicator->unlock_state == STATE_KEY_ACTIVE;
+    const bool erase = indicator->unlock_state == STATE_BACKSPACE_ACTIVE;
+
+    rounded_rectangle(ctx, left, top, width, height, 14);
+    cairo_set_source_rgba(ctx, 0, 0, 0, 0.30);
+    cairo_fill_preserve(ctx);
+    if (key) {
+        set_color(ctx, color_key, 1.0);
+    } else if (erase) {
+        set_color(ctx, color_erase, 1.0);
+    } else {
+        set_color(ctx, accent, 0.45);
+    }
+    cairo_set_line_width(ctx, 2.0);
+    cairo_stroke(ctx);
+
+    if (indicator->chars == 0) {
+        /* a hint of where the dots will appear */
+        for (int i = 0; i < 6; i++) {
+            cairo_arc(ctx, BUTTON_CENTER + (i - 2.5) * 22, middle, 3.5, 0, 2 * M_PI);
+            set_color(ctx, color_text, 0.18);
+            cairo_fill(ctx);
+        }
+        return;
+    }
+
+    /* With more characters than fit, the oldest ones scroll out. */
+    const size_t visible = indicator->chars < DOTS_MAX ? indicator->chars : DOTS_MAX;
+    const double spacing = fmin(22.0, (width - 24) / (double)visible);
+    const double radius = fmin(7.0, spacing * 0.32);
+    const double first = BUTTON_CENTER - spacing * (double)(visible - 1) / 2;
+
+    for (size_t i = 0; i < visible; i++) {
+        const bool newest = i + 1 == visible;
+        const double dot_radius = key && newest ? radius * 1.3 : radius;
+        cairo_arc(ctx, first + spacing * (double)i, middle, dot_radius, 0, 2 * M_PI);
+        set_color(ctx, key && newest ? color_key : color_text, 1.0);
+        cairo_fill(ctx);
+    }
+}
+
+void draw_indicator(cairo_t *ctx, const indicator_t *indicator) {
     const double center = BUTTON_CENTER;
+    const double left = center - BUTTON_RADIUS;
     rgb_t accent = color_idle;
     const char *text = NULL;
     char attempts[16];
@@ -153,48 +220,36 @@ void draw_ring(cairo_t *ctx, const indicator_t *indicator) {
 
     cairo_save(ctx);
 
-    /* translucent disc */
-    cairo_arc(ctx, center, center, BUTTON_RADIUS, 0, 2 * M_PI);
+    /* translucent box, a soft glow, then the border itself */
+    rounded_rectangle(ctx, left, left, 2 * BUTTON_RADIUS, 2 * BUTTON_RADIUS, 30);
     cairo_set_source_rgba(ctx, 0.08, 0.09, 0.13, 0.72);
-    cairo_fill(ctx);
-
-    /* soft glow, then the ring itself */
-    cairo_arc(ctx, center, center, BUTTON_RADIUS, 0, 2 * M_PI);
+    cairo_fill_preserve(ctx);
     set_color(ctx, accent, 0.16);
     cairo_set_line_width(ctx, 16.0);
-    cairo_stroke(ctx);
-    cairo_arc(ctx, center, center, BUTTON_RADIUS, 0, 2 * M_PI);
+    cairo_stroke_preserve(ctx);
     set_color(ctx, accent, 0.90);
     cairo_set_line_width(ctx, 5.0);
     cairo_stroke(ctx);
 
-    /* highlight a random part of the ring to confirm a keypress */
-    if (indicator->unlock_state == STATE_KEY_ACTIVE ||
-        indicator->unlock_state == STATE_BACKSPACE_ACTIVE) {
-        const rgb_t highlight = indicator->unlock_state == STATE_KEY_ACTIVE ? color_key : color_erase;
-        cairo_set_line_cap(ctx, CAIRO_LINE_CAP_ROUND);
-        cairo_arc(ctx, center, center, BUTTON_RADIUS,
-                  indicator->highlight_start, indicator->highlight_start + M_PI / 3);
-        set_color(ctx, highlight, 1.0);
-        cairo_set_line_width(ctx, 11.0);
-        cairo_stroke(ctx);
-    }
-
+    /* status text or padlock in the upper part */
     select_font(ctx, CAIRO_FONT_WEIGHT_NORMAL, 24.0);
-    set_color(ctx, color_text, 1.0);
     if (text != NULL) {
-        centered_text(ctx, text, center, center, 26.0, 1.5 * BUTTON_RADIUS);
-    } else {
-        draw_padlock(ctx, center, center - 4, accent);
         set_color(ctx, color_text, 1.0);
+        centered_text(ctx, text, center, left + 66, 26.0, 1.5 * BUTTON_RADIUS);
+    } else {
+        draw_padlock(ctx, center, left + 62, accent);
     }
 
+    draw_field(ctx, indicator, accent);
+
+    select_font(ctx, CAIRO_FONT_WEIGHT_NORMAL, 13.0);
     if (indicator->layout != NULL) {
-        centered_text(ctx, indicator->layout, center, center - 44, 13.0, 1.4 * BUTTON_RADIUS);
+        set_color(ctx, color_text, 0.85);
+        centered_text(ctx, indicator->layout, center, left + 26, 13.0, 1.4 * BUTTON_RADIUS);
     }
     if (indicator->modifiers != NULL) {
         set_color(ctx, color_erase, 1.0);
-        centered_text(ctx, indicator->modifiers, center, center + 46, 13.0, 1.4 * BUTTON_RADIUS);
+        centered_text(ctx, indicator->modifiers, center, left + 2 * BUTTON_RADIUS - 24, 13.0, 1.4 * BUTTON_RADIUS);
     }
 
     cairo_restore(ctx);

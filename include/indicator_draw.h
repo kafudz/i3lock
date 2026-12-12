@@ -9,10 +9,18 @@
 
 #include "unlock_indicator.h"
 
-/* Logical sizes (at 96 DPI) of the two overlays. */
+/* Logical sizes (at 96 DPI) of the overlays. The password box is a square. */
 #define BUTTON_RADIUS 90
 #define BUTTON_CENTER (BUTTON_RADIUS + 10)
 #define BUTTON_DIAMETER (2 * BUTTON_CENTER)
+/* Free room on each side of the box for the shake animation. */
+#define SHAKE_MARGIN 24
+#define BUTTON_AREA_WIDTH (BUTTON_DIAMETER + 2 * SHAKE_MARGIN)
+#define SHAKE_DURATION 0.55
+#define SHAKE_AMPLITUDE 17.0
+#define SHAKE_FREQUENCY 7.0
+/* Number of dots drawn at most, older characters scroll out of sight. */
+#define DOTS_MAX 20
 #define CLOCK_WIDTH 520
 /* Horizontal stretch of the time in percent. */
 #define CLOCK_STRETCH_DEFAULT 140
@@ -28,12 +36,22 @@ typedef struct {
     const char *layout;
     /* 0 hides the counter of failed attempts. */
     int failed_attempts;
-    /* Start angle of the keypress highlight, in radians. */
-    double highlight_start;
+    /* Number of typed characters, drawn as dots. */
+    size_t chars;
 } indicator_t;
 
-/* Draws the unlock indicator into a BUTTON_DIAMETER sized square. */
-void draw_ring(cairo_t *ctx, const indicator_t *indicator);
+/*
+ * Draws the unlock indicator, a rounded square with a field of password dots,
+ * into a BUTTON_DIAMETER sized square.
+ */
+void draw_indicator(cairo_t *ctx, const indicator_t *indicator);
+
+/*
+ * Horizontal offset in logical pixels of the box, `elapsed` seconds after a
+ * wrong password. It is a decaying oscillation and exactly 0 before the start
+ * and after SHAKE_DURATION.
+ */
+double shake_offset(double elapsed);
 
 /*
  * Writes the date in Indonesian, such as "Sabtu, 5 Desember". The names are

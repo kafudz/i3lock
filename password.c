@@ -58,6 +58,17 @@ bool password_backspace(void) {
     return true;
 }
 
+size_t password_chars(void) {
+    size_t chars = 0;
+    for (size_t i = 0; i < password_len; i++) {
+        /* continuation bytes of a multi-byte character do not count */
+        if ((password[i] & 0xc0) != 0x80) {
+            chars++;
+        }
+    }
+    return chars;
+}
+
 size_t password_length(void) {
     return password_len;
 }

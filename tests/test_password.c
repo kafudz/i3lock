@@ -26,9 +26,11 @@ int main(void) {
     const char utf8_acute[] = "\xc3\xa9"; /* é */
     check(password_append_utf8(utf8_acute, 2), "append accepts UTF-8");
     check(password_length() == 5, "UTF-8 length is counted in bytes");
+    check(password_chars() == 4, "password_chars counts characters, not bytes");
 
     check(password_backspace(), "backspace removes a code point");
     check(password_length() == 3, "backspace removes the whole UTF-8 code point");
+    check(password_chars() == 3, "password_chars follows backspace");
     check(strcmp(password_value(), "abc") == 0, "backspace leaves the remaining text intact");
 
     check(password_backspace(), "backspace removes the next character");

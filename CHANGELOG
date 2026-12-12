@@ -1,5 +1,7 @@
 UNRELEASED
 
+ • square password box with a dot for every typed character, shaking after a
+   wrong password
  • larger clock by default (width and height grow equally), adjustable with --clock-width=percent
  • stronger, darker default blur and an Indonesian date on the lock screen
  • add a blurred background (-B/--blur, --no-blur), the default without -i/-c

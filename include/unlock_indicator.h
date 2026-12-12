@@ -1,6 +1,9 @@
 #ifndef _UNLOCK_INDICATOR_H
 #define _UNLOCK_INDICATOR_H
 
+#include <stdbool.h>
+#include <stddef.h>
+
 #include <xcb/xcb.h>
 
 typedef enum {
@@ -23,6 +26,16 @@ typedef enum {
 
 void free_bg_pixmap(void);
 void redraw_screen(void);
+
+/*
+ * Starts the shake animation after a wrong password. `chars` is the number of
+ * characters which were typed, they stay visible as dots during the animation.
+ */
+void indicator_shake(size_t chars);
+
+/* True while the shake animation runs and needs frequent redraws. */
+bool indicator_shaking(void);
+
 void refresh_keyboard_status(void);
 void clear_indicator(void);
 

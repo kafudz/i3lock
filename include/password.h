@@ -19,6 +19,10 @@ bool password_append_utf8(const char *text, size_t len);
 bool password_backspace(void);
 
 size_t password_length(void);
+
+/* Number of typed characters (UTF-8 code points), for the dots in the indicator. */
+size_t password_chars(void);
+
 const char *password_value(void);
 
 #endif
