@@ -209,9 +209,10 @@ int clock_area_width(int stretch) {
     return CLOCK_WIDTH * stretch / 100;
 }
 
-/* Vertical scale of the time: the geometric middle between none and stretch. */
+/* Vertical scale of the time: the same as the horizontal one, so that the
+ * digits keep their proportions. */
 static double vertical_scale(int stretch) {
-    return sqrt((double)clock_area_width(stretch) / CLOCK_WIDTH);
+    return (double)clock_area_width(stretch) / CLOCK_WIDTH;
 }
 
 int clock_area_height(int stretch) {

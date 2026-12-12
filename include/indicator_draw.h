@@ -51,8 +51,8 @@ int clock_area_height(int stretch);
 /*
  * Draws time and date into a clock_area_width(stretch) x clock_area_height(stretch)
  * area. Only the time is scaled, the date keeps its natural size. The time grows
- * by the stretch horizontally and by its square root vertically, so it gets wider
- * and higher in balance and keeps pleasant proportions.
+ * by the same factor horizontally and vertically, so it gets wider and higher
+ * in equal measure and keeps its proportions.
  */
 void draw_clock(cairo_t *ctx, const char *time_text, const char *date_text, int stretch);
 
