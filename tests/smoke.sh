@@ -110,11 +110,13 @@ xdotool key Escape
 enter wrongpassword
 # The box shakes for about half a second, so the area around it must change from
 # frame to frame while the wrong password is being shown.
-hashes=$(for _ in $(seq 25); do
+# PAM waits a moment after a wrong password, so keep looking for a few seconds.
+end=$((SECONDS + 6))
+hashes=$(while [ "$SECONDS" -lt "$end" ]; do
     import -window root -crop 260x200+510+260 +repage png:- | md5sum
 done | sort -u | wc -l)
 echo "different frames while a wrong password is shown: $hashes"
-[ "$hashes" -ge 3 ] || fail "the box did not shake"
+[ "$hashes" -ge 4 ] || fail "the box did not shake"
 alive "$pid" || fail "a wrong password unlocked the screen"
 import -window root "$out/after-wrong.png"
 sleep 1
