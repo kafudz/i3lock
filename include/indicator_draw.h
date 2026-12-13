@@ -9,18 +9,21 @@
 
 #include "unlock_indicator.h"
 
-/* Logical sizes (at 96 DPI) of the overlays. The password box is a square. */
-#define BUTTON_RADIUS 90
-#define BUTTON_CENTER (BUTTON_RADIUS + 10)
-#define BUTTON_DIAMETER (2 * BUTTON_CENTER)
+/* Logical sizes (at 96 DPI) of the overlays. The password box is a long rectangle. */
+#define BOX_WIDTH 320
+#define BOX_HEIGHT 150
+/* Room around the box for its glow. */
+#define BOX_PAD 10
+#define BUTTON_WIDTH (BOX_WIDTH + 2 * BOX_PAD)
+#define BUTTON_HEIGHT (BOX_HEIGHT + 2 * BOX_PAD)
 /* Free room on each side of the box for the shake animation. */
 #define SHAKE_MARGIN 24
-#define BUTTON_AREA_WIDTH (BUTTON_DIAMETER + 2 * SHAKE_MARGIN)
+#define BUTTON_AREA_WIDTH (BUTTON_WIDTH + 2 * SHAKE_MARGIN)
 #define SHAKE_DURATION 0.55
 #define SHAKE_AMPLITUDE 17.0
 #define SHAKE_FREQUENCY 7.0
 /* Number of dots drawn at most, older characters scroll out of sight. */
-#define DOTS_MAX 20
+#define DOTS_MAX 24
 #define CLOCK_WIDTH 520
 /* Horizontal stretch of the time in percent. */
 #define CLOCK_STRETCH_DEFAULT 140
@@ -41,8 +44,8 @@ typedef struct {
 } indicator_t;
 
 /*
- * Draws the unlock indicator, a rounded square with a field of password dots,
- * into a BUTTON_DIAMETER sized square.
+ * Draws the unlock indicator, a long rounded rectangle with a field of password
+ * dots, into a BUTTON_WIDTH x BUTTON_HEIGHT area.
  */
 void draw_indicator(cairo_t *ctx, const indicator_t *indicator);
 

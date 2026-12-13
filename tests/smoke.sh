@@ -113,7 +113,7 @@ enter wrongpassword
 # PAM waits a moment after a wrong password, so keep looking for a few seconds.
 end=$((SECONDS + 6))
 hashes=$(while [ "$SECONDS" -lt "$end" ]; do
-    import -window root -crop 260x200+510+260 +repage png:- | md5sum
+    import -window root -crop 420x200+430+260 +repage png:- | md5sum
 done | sort -u | wc -l)
 echo "different frames while a wrong password is shown: $hashes"
 [ "$hashes" -ge 4 ] || fail "the box did not shake"

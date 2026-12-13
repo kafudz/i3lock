@@ -43,9 +43,16 @@ static void select_font(cairo_t *ctx, cairo_font_weight_t weight, double size) {
     cairo_set_font_size(ctx, size);
 }
 
-/* Draws text centered at (x, y), shrinking it if it is wider than max_width. */
-static void centered_text(cairo_t *ctx, const char *text, double x, double y,
-                          double size, double max_width) {
+typedef enum { ALIGN_LEFT,
+               ALIGN_CENTER,
+               ALIGN_RIGHT } align_t;
+
+/*
+ * Draws text with its vertical middle at y and its left edge, middle or right
+ * edge at x, shrinking it if it is wider than max_width.
+ */
+static void aligned_text(cairo_t *ctx, const char *text, align_t align, double x, double y,
+                         double size, double max_width) {
     cairo_text_extents_t extents;
 
     cairo_set_font_size(ctx, size);
@@ -55,11 +62,20 @@ static void centered_text(cairo_t *ctx, const char *text, double x, double y,
         cairo_text_extents(ctx, text, &extents);
     }
 
-    cairo_move_to(ctx,
-                  x - (extents.width / 2 + extents.x_bearing),
-                  y - (extents.height / 2 + extents.y_bearing));
+    double start = x - extents.x_bearing;
+    if (align == ALIGN_CENTER) {
+        start -= extents.width / 2;
+    } else if (align == ALIGN_RIGHT) {
+        start -= extents.width;
+    }
+    cairo_move_to(ctx, start, y - (extents.height / 2 + extents.y_bearing));
     cairo_show_text(ctx, text);
     cairo_new_path(ctx);
+}
+
+static void centered_text(cairo_t *ctx, const char *text, double x, double y,
+                          double size, double max_width) {
+    aligned_text(ctx, text, ALIGN_CENTER, x, y, size, max_width);
 }
 
 /* A small padlock centered at (x, y). */
@@ -132,10 +148,11 @@ double shake_offset(double elapsed) {
 
 /* The field in the lower part of the box, with one dot per typed character. */
 static void draw_field(cairo_t *ctx, const indicator_t *indicator, rgb_t accent) {
-    const double left = BUTTON_CENTER - BUTTON_RADIUS + 20;
-    const double width = 2 * BUTTON_RADIUS - 40;
-    const double top = BUTTON_CENTER + 12;
+    const double left = BOX_PAD + 24;
+    const double width = BOX_WIDTH - 48;
+    const double top = BOX_PAD + 92;
     const double height = 40;
+    const double center = BUTTON_WIDTH / 2.0;
     const double middle = top + height / 2;
     const bool key = indicator->unlock_state == STATE_KEY_ACTIVE;
     const bool erase = indicator->unlock_state == STATE_BACKSPACE_ACTIVE;
@@ -155,8 +172,8 @@ static void draw_field(cairo_t *ctx, const indicator_t *indicator, rgb_t accent)
 
     if (indicator->chars == 0) {
         /* a hint of where the dots will appear */
-        for (int i = 0; i < 6; i++) {
-            cairo_arc(ctx, BUTTON_CENTER + (i - 2.5) * 22, middle, 3.5, 0, 2 * M_PI);
+        for (int i = 0; i < 8; i++) {
+            cairo_arc(ctx, center + (i - 3.5) * 22, middle, 3.5, 0, 2 * M_PI);
             set_color(ctx, color_text, 0.18);
             cairo_fill(ctx);
         }
@@ -167,7 +184,7 @@ static void draw_field(cairo_t *ctx, const indicator_t *indicator, rgb_t accent)
     const size_t visible = indicator->chars < DOTS_MAX ? indicator->chars : DOTS_MAX;
     const double spacing = fmin(22.0, (width - 24) / (double)visible);
     const double radius = fmin(7.0, spacing * 0.32);
-    const double first = BUTTON_CENTER - spacing * (double)(visible - 1) / 2;
+    const double first = center - spacing * (double)(visible - 1) / 2;
 
     for (size_t i = 0; i < visible; i++) {
         const bool newest = i + 1 == visible;
@@ -179,8 +196,9 @@ static void draw_field(cairo_t *ctx, const indicator_t *indicator, rgb_t accent)
 }
 
 void draw_indicator(cairo_t *ctx, const indicator_t *indicator) {
-    const double center = BUTTON_CENTER;
-    const double left = center - BUTTON_RADIUS;
+    const double center = BUTTON_WIDTH / 2.0;
+    const double left = BOX_PAD;
+    const double top = BOX_PAD;
     rgb_t accent = color_idle;
     const char *text = NULL;
     char attempts[16];
@@ -221,7 +239,7 @@ void draw_indicator(cairo_t *ctx, const indicator_t *indicator) {
     cairo_save(ctx);
 
     /* translucent box, a soft glow, then the border itself */
-    rounded_rectangle(ctx, left, left, 2 * BUTTON_RADIUS, 2 * BUTTON_RADIUS, 30);
+    rounded_rectangle(ctx, left, top, BOX_WIDTH, BOX_HEIGHT, 30);
     cairo_set_source_rgba(ctx, 0.08, 0.09, 0.13, 0.72);
     cairo_fill_preserve(ctx);
     set_color(ctx, accent, 0.16);
@@ -235,21 +253,22 @@ void draw_indicator(cairo_t *ctx, const indicator_t *indicator) {
     select_font(ctx, CAIRO_FONT_WEIGHT_NORMAL, 24.0);
     if (text != NULL) {
         set_color(ctx, color_text, 1.0);
-        centered_text(ctx, text, center, left + 66, 26.0, 1.5 * BUTTON_RADIUS);
+        centered_text(ctx, text, center, top + 52, 26.0, BOX_WIDTH - 140);
     } else {
-        draw_padlock(ctx, center, left + 62, accent);
+        draw_padlock(ctx, center, top + 48, accent);
     }
 
     draw_field(ctx, indicator, accent);
 
     select_font(ctx, CAIRO_FONT_WEIGHT_NORMAL, 13.0);
+    /* keyboard layout in the upper left, pressed locks in the upper right */
     if (indicator->layout != NULL) {
         set_color(ctx, color_text, 0.85);
-        centered_text(ctx, indicator->layout, center, left + 26, 13.0, 1.4 * BUTTON_RADIUS);
+        aligned_text(ctx, indicator->layout, ALIGN_LEFT, left + 26, top + 26, 13.0, 110);
     }
     if (indicator->modifiers != NULL) {
         set_color(ctx, color_erase, 1.0);
-        centered_text(ctx, indicator->modifiers, center, left + 2 * BUTTON_RADIUS - 24, 13.0, 1.4 * BUTTON_RADIUS);
+        aligned_text(ctx, indicator->modifiers, ALIGN_RIGHT, left + BOX_WIDTH - 26, top + 26, 13.0, 110);
     }
 
     cairo_restore(ctx);

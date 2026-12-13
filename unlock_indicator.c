@@ -384,7 +384,7 @@ static layout_t monitor_layout(int x, int y, int width, int height) {
     layout_t layout;
 
     layout.ring_width = (int)ceil(scaling_factor * BUTTON_AREA_WIDTH);
-    layout.ring_height = (int)ceil(scaling_factor * BUTTON_DIAMETER);
+    layout.ring_height = (int)ceil(scaling_factor * BUTTON_HEIGHT);
     layout.ring_x = x + width / 2 - layout.ring_width / 2;
     layout.ring_y = y + height / 2 - layout.ring_height / 2;
     layout.clock_width = (int)ceil(scaling_factor * clock_area_width(clock_stretch));
@@ -427,7 +427,7 @@ static void draw_overlays(void) {
     cairo_t *ctx = cairo_create(target);
 
     cairo_surface_t *ring = indicator_visible()
-                                ? render_overlay(BUTTON_AREA_WIDTH, BUTTON_DIAMETER, draw_ring_overlay)
+                                ? render_overlay(BUTTON_AREA_WIDTH, BUTTON_HEIGHT, draw_ring_overlay)
                                 : NULL;
     cairo_surface_t *clock = show_clock
                                  ? render_overlay(clock_area_width(clock_stretch), clock_area_height(clock_stretch), draw_clock_overlay)

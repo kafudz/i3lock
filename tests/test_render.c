@@ -14,7 +14,7 @@
 #include "indicator_draw.h"
 
 #define SHEET_WIDTH 960
-#define SHEET_HEIGHT 640
+#define SHEET_HEIGHT 940
 
 /* A fake desktop with a few "windows" to blur. */
 static cairo_surface_t *fake_desktop(void) {
@@ -93,7 +93,7 @@ int main(int argc, char *argv[]) {
     };
     for (size_t i = 0; i < sizeof(states) / sizeof(states[0]); i++) {
         cairo_save(ctx);
-        cairo_translate(ctx, 30 + (double)(i % 4) * 233, 200 + (double)(i / 4) * 220);
+        cairo_translate(ctx, 100 + (double)(i % 2) * 400, 210 + (double)(i / 2) * 180);
         /* the wrong password is drawn in the middle of its shake */
         cairo_translate(ctx, i == 5 ? shake_offset(0.08) : 0.0, 0);
         draw_indicator(ctx, &states[i]);
